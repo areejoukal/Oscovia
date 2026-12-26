@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#0B1220"/>
+  <circle cx="180" cy="170" r="92" fill="none" stroke="#F7F9FB" stroke-width="28" stroke-linecap="round" stroke-dasharray="500 90" transform="rotate(35 180 170)"/>
+  <path d="M105 190 C145 130, 175 225, 215 160 C235 128, 255 140, 278 150" fill="none" stroke="#35B8B2" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="282" cy="151" r="17" fill="#35B8B2"/>
+  <text x="330" y="185" font-family="IBM Plex Mono, monospace" font-size="82" font-weight="700" fill="#F7F9FB">Oscovia</text>
+  <text x="1090" y="330" text-anchor="end" font-family="Readex Pro, sans-serif" font-size="58" font-weight="700" fill="#FFFFFF">توقعات فوركس يومية</text>
+  <text x="1090" y="405" text-anchor="end" font-family="Readex Pro, sans-serif" font-size="46" font-weight="700" fill="#35B8B2">بالنطاق والاحتمال والمخاطرة</text>
+  <text x="1090" y="485" text-anchor="end" font-family="Readex Pro, sans-serif" font-size="30" fill="#CBD5E1">اعرف النطاق وافهم المخاطرة</text>
+  <text x="110" y="555" font-family="IBM Plex Mono, monospace" font-size="28" fill="#35B8B2">EUR/USD · GBP/USD · USD/JPY · P10–P50–P90</text>
+</svg>
