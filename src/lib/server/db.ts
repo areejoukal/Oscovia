@@ -73,8 +73,14 @@ export function mysqlConfigFromEnv(env: Environment = process.env): PoolOptions 
   if (env.DATABASE_URL) {
     const url = new URL(env.DATABASE_URL);
     if (url.protocol !== "mysql:") throw new Error("DATABASE_URL must use the mysql:// protocol");
-    const database = decodeURIComponent(url.pathname.replace(/^\//, ""));
-    if (!database) throw new Error("DATABASE_URL must include a database name");
+    // بعض المزودين، مثل TiDB Cloud، يعطون رابطا ينتهي بقاعدة نظام مثل sys.
+    // يسمح MYSQL_DATABASE باختيار قاعدة التطبيق دون تعديل رابط الاتصال يدويا.
+    const databaseOverride = env.MYSQL_DATABASE?.trim();
+    if (databaseOverride && !/^[A-Za-z0-9_$]{1,64}$/.test(databaseOverride)) {
+      throw new Error("MYSQL_DATABASE must be a valid MySQL database name");
+    }
+    const database = databaseOverride || decodeURIComponent(url.pathname.replace(/^\//, ""));
+    if (!database) throw new Error("DATABASE_URL must include a database name or MYSQL_DATABASE must be set");
     // TiDB Cloud يطلب TLS ويكتب ssl-mode=VERIFY_IDENTITY بأحرف كبيرة في الرابط.
     const urlSsl = booleanFromEnv(url.searchParams.get("ssl") ?? undefined)
       || ["required", "verify-ca", "verify-identity", "verify_identity"].includes((url.searchParams.get("ssl-mode") ?? "").toLowerCase())

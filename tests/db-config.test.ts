@@ -24,6 +24,20 @@ describe("MySQL configuration", () => {
     expect(config.ssl).toEqual({ rejectUnauthorized: true });
   });
 
+  it("lets MYSQL_DATABASE override a provider system database in DATABASE_URL", () => {
+    const config = mysqlConfigFromEnv({
+      DATABASE_URL: "mysql://oscovia:secret@gateway.example.com:4000/sys",
+      MYSQL_DATABASE: "test",
+      MYSQL_SSL: "true",
+    });
+    expect(config).toMatchObject({
+      host: "gateway.example.com",
+      port: 4000,
+      database: "test",
+    });
+    expect(config.ssl).toEqual({ rejectUnauthorized: true });
+  });
+
   it("uses separate variables and safe defaults", () => {
     const config = mysqlConfigFromEnv({
       MYSQL_HOST: "mysql.internal",
