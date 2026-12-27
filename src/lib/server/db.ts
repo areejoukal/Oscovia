@@ -71,7 +71,13 @@ export function mysqlConfigFromEnv(env: Environment = process.env): PoolOptions 
   };
 
   if (env.DATABASE_URL) {
-    const url = new URL(env.DATABASE_URL);
+    // بعض لوحات الاستضافة تحفظ القيمة مع مسافات أو علامات اقتباس أو اسم المتغير.
+    // تنظيف هذه الصيغ الشائعة يمنع فشل الاتصال دون تغيير بيانات الاعتماد نفسها.
+    const normalizedDatabaseUrl = env.DATABASE_URL.trim()
+      .replace(/^DATABASE_URL\s*=\s*/i, "")
+      .replace(/^(['"])(.*)\1$/, "$2")
+      .trim();
+    const url = new URL(normalizedDatabaseUrl);
     if (url.protocol !== "mysql:") throw new Error("DATABASE_URL must use the mysql:// protocol");
     // بعض المزودين، مثل TiDB Cloud، يعطون رابطا ينتهي بقاعدة نظام مثل sys.
     // يسمح MYSQL_DATABASE باختيار قاعدة التطبيق دون تعديل رابط الاتصال يدويا.

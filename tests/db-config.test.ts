@@ -38,6 +38,19 @@ describe("MySQL configuration", () => {
     expect(config.ssl).toEqual({ rejectUnauthorized: true });
   });
 
+  it("accepts DATABASE_URL pasted with its name and surrounding quotes", () => {
+    const config = mysqlConfigFromEnv({
+      DATABASE_URL: '  DATABASE_URL="mysql://oscovia:secret@gateway.example.com:4000/sys?ssl-mode=VERIFY_IDENTITY"  ',
+      MYSQL_DATABASE: "test",
+    });
+    expect(config).toMatchObject({
+      host: "gateway.example.com",
+      port: 4000,
+      database: "test",
+    });
+    expect(config.ssl).toEqual({ rejectUnauthorized: true });
+  });
+
   it("uses separate variables and safe defaults", () => {
     const config = mysqlConfigFromEnv({
       MYSQL_HOST: "mysql.internal",
