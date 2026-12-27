@@ -1,11 +1,11 @@
 // فحص صحة خفيف للنشر والمراقبة دون كشف أسرار أو بيانات مستخدمين.
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/server/db";
+import { checkDatabase } from "@/lib/server/db";
 
-/** التحقق من قاعدة البيانات ووجود إعدادات الإنتاج الأساسية كقيم منطقية فقط. */
+/** التحقق من MySQL ووجود إعدادات الإنتاج الأساسية كقيم منطقية فقط. */
 export async function GET() {
   try {
-    getDb().prepare("SELECT 1").get();
+    await checkDatabase();
     return NextResponse.json({
       ok: true,
       database: true,

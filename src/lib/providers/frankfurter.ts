@@ -56,15 +56,30 @@ export async function getForexSnapshots(): Promise<AssetSnapshot[]> {
   });
   const response = await fetch(`https://api.frankfurter.dev/v2/rates?${params}`, {
     headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
     next: { revalidate: 21600 },
   });
   if (!response.ok) {
     throw new Error(`Frankfurter request failed with ${response.status}`);
   }
-  const rows = (await response.json()) as FrankfurterRate[];
+  const payload: unknown = await response.json();
+  if (!Array.isArray(payload)) throw new Error("Frankfurter ECB response is invalid");
+  const rows = payload.filter((row): row is FrankfurterRate => {
+    if (!row || typeof row !== "object") return false;
+    const item = row as Record<string, unknown>;
+    return typeof item.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+      && item.base === "EUR" && typeof item.quote === "string" && ECB_QUOTES.includes(item.quote)
+      && typeof item.rate === "number" && Number.isFinite(item.rate) && item.rate > 0;
+  });
   const grouped = groupEcbRates(rows);
-  const dates = [...grouped.keys()].sort();
+  // التاريخ الناقص عملة واحدة يستبعد وحده بدل تعطيل السوق كله أو اختراع سعر.
+  const dates = [...grouped.entries()]
+    .filter(([, rates]) => ECB_QUOTES.every((quote) => rates.has(quote)))
+    .map(([date]) => date)
+    .sort();
   if (dates.length < 420) throw new Error("Frankfurter ECB history is insufficient");
+  const latestAgeDays = (Date.now() - new Date(`${dates[dates.length - 1]}T00:00:00Z`).getTime()) / 86_400_000;
+  if (latestAgeDays > 10) throw new Error("Frankfurter ECB data is stale");
   const fetchedAt = new Date().toISOString();
 
   return FOREX_ASSETS.map((asset) => {
@@ -79,8 +94,8 @@ export async function getForexSnapshots(): Promise<AssetSnapshot[]> {
       latest,
       previous,
       changePercent: (latest.value / previous.value - 1) * 100,
-      // الواجهة تحتاج آخر سنة للرسم، بينما المحرك يستخدم التاريخ الكامل قبل القص.
-      history: history.slice(-260),
+      // الواجهة تحتاج 120 نقطة للرسم والدعم/المقاومة، بينما المحرك يستخدم التاريخ الكامل قبل القص.
+      history: history.slice(-120),
       forecasts: forecastAsset(history),
       source: "Frankfurter · ECB reference rates",
       delayLabel: "daily-reference",

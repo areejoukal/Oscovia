@@ -4,13 +4,13 @@ import { describe, expect, it } from "vitest";
 import { hashPassword, isValidEmail, normalizeEmail, verifyPassword } from "@/lib/server/auth";
 
 describe("authentication helpers", () => {
-  it("hashes passwords with unique salts", () => {
-    const first = hashPassword("long-password-123");
-    const second = hashPassword("long-password-123");
+  it("hashes passwords with unique salts", async () => {
+    const first = await hashPassword("long-password-123");
+    const second = await hashPassword("long-password-123");
     expect(first).not.toBe(second);
     expect(first).not.toContain("long-password-123");
-    expect(verifyPassword("long-password-123", first)).toBe(true);
-    expect(verifyPassword("wrong-password", first)).toBe(false);
+    expect(await verifyPassword("long-password-123", first)).toBe(true);
+    expect(await verifyPassword("wrong-password", first)).toBe(false);
   });
 
   it("normalizes and validates email addresses", () => {

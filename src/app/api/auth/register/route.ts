@@ -4,24 +4,25 @@ import { createSession, createUser, isValidEmail, normalizeEmail } from "@/lib/s
 import { consumeRateLimit, isSameOrigin, rateLimitKey } from "@/lib/server/security";
 import { createEmailToken } from "@/lib/server/email-tokens";
 import { appBaseUrl, sendVerificationEmail } from "@/lib/server/mailer";
+import { parseJsonBody, stringField } from "@/lib/server/validation";
 
 /** تسجيل مستخدم بعد التحقق من البريد وقوة كلمة المرور الأساسية وحد المحاولات. */
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return NextResponse.json({ error: "invalid-origin" }, { status: 403 });
-  const body = await request.json().catch(() => null) as { email?: string; displayName?: string; password?: string } | null;
-  const email = normalizeEmail(body?.email ?? "");
-  const displayName = body?.displayName?.trim() ?? "";
-  const password = body?.password ?? "";
+  const body = await parseJsonBody(request);
+  const email = normalizeEmail(stringField(body, "email", 254));
+  const displayName = stringField(body, "displayName", 80).trim();
+  const password = stringField(body, "password", 128);
   if (!isValidEmail(email) || displayName.length < 2 || displayName.length > 80 || password.length < 10 || password.length > 128) {
     return NextResponse.json({ error: "invalid-registration" }, { status: 400 });
   }
-  if (!consumeRateLimit(rateLimitKey(request, email), 5)) {
+  if (!(await consumeRateLimit(rateLimitKey(request, email), 5))) {
     return NextResponse.json({ error: "too-many-attempts" }, { status: 429 });
   }
   try {
-    const user = createUser(email, displayName, password);
+    const user = await createUser(email, displayName, password);
     await createSession(user.id);
-    const token = createEmailToken(user.id, "verify-email");
+    const token = await createEmailToken(user.id, "verify-email");
     let emailDelivery = "sent";
     try {
       await sendVerificationEmail(user.email, `${appBaseUrl(request)}/verify-email?token=${encodeURIComponent(token)}`);

@@ -14,7 +14,7 @@ Oscovia is a daily probabilistic Forex forecasting PWA in Arabic, English, and F
 - Accounts include current free plan, time zone, notification preferences, JSON data export, and deletion.
 - Internal admin status and safe pipeline reruns are available only to emails listed in `ADMIN_EMAILS`.
 - Email/password accounts use scrypt password hashing and hashed server sessions in HttpOnly cookies.
-- SQLite stores users, sessions, watchlists, alerts, push subscriptions, alert events, and immutable forecast publications.
+- MySQL 8 with InnoDB and utf8mb4 stores users, sessions, watchlists, alerts, push subscriptions, alert events, and immutable forecast publications through an async `mysql2/promise` connection pool.
 - Signed-in watchlists, preferences, and alerts sync through the server. Guests keep local watchlists and alerts.
 - A protected daily cron endpoint evaluates alerts once per rate date and sends Web Push when VAPID keys are configured.
 
@@ -22,7 +22,10 @@ Oscovia is a daily probabilistic Forex forecasting PWA in Arabic, English, and F
 
 ```bash
 npm install
-npm run dev
+docker compose up -d mysql
+MYSQL_PASSWORD=oscovia-local-password npm run db:migrate
+MYSQL_PASSWORD=oscovia-local-password npm run db:check
+MYSQL_PASSWORD=oscovia-local-password npm run dev
 ```
 
 ## Verify
@@ -35,7 +38,7 @@ npm run build
 
 ## Accounts, database, and notifications
 
-The default database path is `data/oscovia.db`. Set `OSCOVIA_DB_PATH` to a persistent disk path in production, or migrate the isolated database layer to PostgreSQL before using ephemeral serverless storage.
+Oscovia requires MySQL 8. Configure either `DATABASE_URL=mysql://user:password@host:3306/database` or `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_DATABASE` in the server environment. Optional settings are `MYSQL_SSL`, `MYSQL_SSL_REJECT_UNAUTHORIZED`, `MYSQL_SSL_CA`, `MYSQL_CONNECTION_LIMIT` (default 20 per app instance), `MYSQL_QUEUE_LIMIT` (default 100), and `MYSQL_CONNECT_TIMEOUT_MS` (default 10000). Run `npm run db:migrate` to create or verify the InnoDB/utf8mb4 schema and `npm run db:check` to verify connectivity. Schema initialization also runs lazily on first database use; after running migrations in deployment, set `MYSQL_AUTO_MIGRATE=false` to avoid DDL on every app-instance cold start. For thousands of users, size MySQL `max_connections` for every app instance multiplied by its pool limit, place the database close to the app, monitor slow queries and pool queueing, and add read replicas or a proxy only when measurements justify them.
 
 Generate VAPID keys once:
 
@@ -82,6 +85,6 @@ Oscovia uses exactly two font families: Readex Pro for Arabic, English, and Fren
 ## Operations
 
 - Health check: `GET /api/health` reports database and configuration presence without exposing secrets.
-- SQLite backup: `npm run backup` creates a consistent backup with `VACUUM INTO`; set `OSCOVIA_BACKUP_PATH` to choose the destination.
+- MySQL backup: `npm run backup` creates a consistent logical backup with `mysqldump --single-transaction`; set `OSCOVIA_BACKUP_PATH` to choose the destination and test restores regularly.
 - The PWA service worker caches public pages and `/api/market` only; account, admin, export, and other API responses are never cached.
 - Pre-launch audit: `../audit/oscovia-prelaunch-audit-2026-12-26.md`.

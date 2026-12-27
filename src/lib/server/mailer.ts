@@ -14,7 +14,17 @@ interface EmailMessage {
 /** رابط الموقع العام المستخدم داخل رسائل التأكيد والاستعادة. */
 export function appBaseUrl(request: Request): string {
   const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
-  if (configured) return configured;
+  if (configured) {
+    const url = new URL(configured);
+    if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
+      throw new Error("NEXT_PUBLIC_APP_URL must use HTTPS in production");
+    }
+    return url.origin;
+  }
+  // روابط الحسابات لا تبنى من Host الطلب في الإنتاج حتى لا تسمم بترويسة مزورة.
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("NEXT_PUBLIC_APP_URL is required in production");
+  }
   return new URL(request.url).origin;
 }
 

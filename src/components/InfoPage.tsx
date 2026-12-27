@@ -78,13 +78,18 @@ export default function InfoPage({ kind }: { kind: keyof typeof content }) {
   return <main className="legal-shell">
     <header className="legal-header">
       <Link className="brand legal-brand" href="/"><img src="/favicon.svg" alt="" width="42" height="42" /><span><strong>Oscovia</strong></span></Link>
-      <select value={locale} onChange={(event) => setLocale(event.target.value as Locale)} aria-label="Language">
+      <select value={locale} onChange={(event) => setLocale(event.target.value as Locale)} aria-label={locale === "ar" ? "اللغة" : locale === "fr" ? "Langue" : "Language"}>
         <option value="ar">العربية</option><option value="en">English</option><option value="fr">Français</option>
       </select>
     </header>
     <article className="panel legal-document"><h1>{title}</h1><p className="lead">{intro}</p>
       {sections.map(([heading, text]) => <section key={heading}><h2>{heading}</h2><p>{text}</p></section>)}
-      <nav className="legal-links"><Link href="/methodology">Methodology</Link><Link href="/plans">Plans</Link><Link href="/support">Support</Link><Link href="/">Oscovia</Link></nav>
+      <nav className="legal-links" aria-label={locale === "ar" ? "روابط معلوماتية" : locale === "fr" ? "Liens d’information" : "Information links"}>
+        <Link href="/methodology">{locale === "ar" ? "المنهجية" : locale === "fr" ? "Méthodologie" : "Methodology"}</Link>
+        <Link href="/plans">{locale === "ar" ? "الخطط" : locale === "fr" ? "Formules" : "Plans"}</Link>
+        <Link href="/support">{locale === "ar" ? "الدعم" : locale === "fr" ? "Assistance" : "Support"}</Link>
+        <Link href="/">Oscovia</Link>
+      </nav>
     </article>
   </main>;
 }

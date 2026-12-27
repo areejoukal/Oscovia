@@ -256,9 +256,11 @@ function evaluateCandidate(
   let evaluated = 0;
   let intervalScoreTotal = 0;
   let widthTotal = 0;
-  for (let index = 100; index < residuals.length; index += 1) {
+  // لا تستخدم بواقي توقعات لم يصل تاريخ نتيجتها بعد عند أصل التوقع الحالي.
+  for (let index = 100 + horizon - 1; index < residuals.length; index += 1) {
     const origin = firstOrigin + index;
-    const priorNormalized = normalizedResiduals.slice(0, index);
+    const completedPriorCount = Math.max(0, index - horizon + 1);
+    const priorNormalized = normalizedResiduals.slice(0, completedPriorCount);
     const sigma = ewmaVolatility(returns, origin - 1) * Math.sqrt(horizon);
     const lower = quantile(priorNormalized, 0.1) * sigma;
     const upper = quantile(priorNormalized, 0.9) * sigma;

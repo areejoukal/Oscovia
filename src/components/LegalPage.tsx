@@ -41,7 +41,7 @@ export default function LegalPage({ kind, operator, contactEmail, effectiveDate,
           <img src="/favicon.svg" alt="" width="42" height="42" />
           <span><strong>Oscovia</strong></span>
         </Link>
-        <select value={locale} onChange={(event) => setLocale(event.target.value as Locale)} aria-label="Language">
+        <select value={locale} onChange={(event) => setLocale(event.target.value as Locale)} aria-label={locale === "ar" ? "اللغة" : locale === "fr" ? "Langue" : "Language"}>
           <option value="ar">العربية</option>
           <option value="en">English</option>
           <option value="fr">Français</option>
@@ -63,7 +63,7 @@ export default function LegalPage({ kind, operator, contactEmail, effectiveDate,
             {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
           </section>
         ))}
-        <nav className="legal-links" aria-label="Legal">
+        <nav className="legal-links" aria-label={locale === "ar" ? "روابط قانونية" : locale === "fr" ? "Liens juridiques" : "Legal links"}>
           <Link href="/privacy">{ui.privacy}</Link>
           <Link href="/terms">{ui.terms}</Link>
           <Link href="/disclaimer">{ui.disclaimer}</Link>

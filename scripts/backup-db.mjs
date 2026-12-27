@@ -1,13 +1,37 @@
-// نسخة احتياطية آمنة لقاعدة SQLite باستخدام VACUUM INTO دون نسخ ملف قيد الكتابة.
-import { mkdirSync } from "node:fs";
+// نسخة احتياطية منطقية من MySQL باستخدام mysqldump.
+// تمرر كلمة المرور عبر MYSQL_PWD لعملية mysqldump فقط، ولا تظهر في وسائط الأمر.
+import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { mysqlScriptConfig } from "./mysql-config.mjs";
 
-const source = process.env.OSCOVIA_DB_PATH || join(process.cwd(), "data", "oscovia.db");
-const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-const target = process.env.OSCOVIA_BACKUP_PATH || join(process.cwd(), "backups", `oscovia-${stamp}.db`);
-mkdirSync(dirname(target), { recursive: true });
-const db = new DatabaseSync(source, { readOnly: true });
-db.prepare("VACUUM INTO ?").run(target);
-db.close();
-console.log(target);
+const config = mysqlScriptConfig();
+const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+const destination = process.env.OSCOVIA_BACKUP_PATH
+  || join(process.cwd(), "backups", `oscovia-mysql-${timestamp}.sql`);
+await mkdir(dirname(destination), { recursive: true });
+
+const args = [
+  "--single-transaction",
+  "--no-tablespaces",
+  "--routines",
+  "--triggers",
+  "--events",
+  "--set-gtid-purged=OFF",
+  "--host", config.host,
+  "--port", String(config.port),
+  "--user", config.user,
+  config.database,
+];
+const child = spawn("mysqldump", args, {
+  env: { ...process.env, MYSQL_PWD: config.password },
+  stdio: ["ignore", "pipe", "inherit"],
+});
+child.stdout.pipe(createWriteStream(destination, { flags: "wx" }));
+const exitCode = await new Promise((resolve, reject) => {
+  child.on("error", reject);
+  child.on("close", resolve);
+});
+if (exitCode !== 0) throw new Error(`mysqldump failed with exit code ${exitCode}`);
+console.log(`Oscovia MySQL backup written to ${destination}`);

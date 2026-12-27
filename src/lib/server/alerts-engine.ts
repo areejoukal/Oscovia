@@ -3,10 +3,11 @@
 import { randomUUID } from "node:crypto";
 import { sendNotification, setVapidDetails } from "web-push";
 import { getMarketSnapshot } from "../market";
-import { getDb, nowIso } from "./db";
+import type { RowDataPacket } from "mysql2/promise";
+import { executeWrite, getDb, nowIso, queryRows } from "./db";
 import { sendEmail } from "./mailer";
 
-interface ActiveAlertRow {
+interface ActiveAlertRow extends RowDataPacket {
   id: string;
   user_id: string;
   asset_id: string;
@@ -23,7 +24,7 @@ interface ActiveAlertRow {
   notification_push_enabled: number;
 }
 
-interface PushRow {
+interface PushRow extends RowDataPacket {
   id: string;
   endpoint: string;
   p256dh: string;
@@ -73,8 +74,10 @@ async function sendPush(userId: string, payload: { title: string; body: string }
   const subject = process.env.VAPID_SUBJECT;
   if (!publicKey || !privateKey || !subject) return "push-not-configured";
   setVapidDetails(subject, publicKey, privateKey);
-  const subscriptions = getDb().prepare("SELECT * FROM push_subscriptions WHERE user_id = ?")
-    .all(userId) as unknown as PushRow[];
+  const subscriptions = await queryRows<PushRow>(
+    "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? LIMIT 10",
+    [userId],
+  );
   if (!subscriptions.length) return "no-subscription";
   let delivered = 0;
   for (const subscription of subscriptions) {
@@ -89,7 +92,7 @@ async function sendPush(userId: string, payload: { title: string; body: string }
         ? Number((error as { statusCode?: number }).statusCode)
         : 0;
       if (statusCode === 404 || statusCode === 410) {
-        getDb().prepare("DELETE FROM push_subscriptions WHERE id = ?").run(subscription.id);
+        await executeWrite("DELETE FROM push_subscriptions WHERE id = ?", [subscription.id]);
       }
     }
   }
@@ -98,41 +101,37 @@ async function sendPush(userId: string, payload: { title: string; body: string }
 
 /**
  * حفظ التوقعات المنشورة بصورة لا تستبدل عند إعادة التشغيل.
- * القيد الفريد يحفظ أول نسخة لكل أصل وأفق وتاريخ سعر.
+ * القيد الفريد يحفظ أول نسخة لكل أصل وأفق وتاريخ سعر، والإدخال الجماعي يقلل الرحلات.
  */
-export function storeForecastPublications(snapshot: Awaited<ReturnType<typeof getMarketSnapshot>>): number {
-  const db = getDb();
-  const insert = db.prepare(`
-    INSERT OR IGNORE INTO forecast_publications (
+export async function storeForecastPublications(snapshot: Awaited<ReturnType<typeof getMarketSnapshot>>): Promise<number> {
+  const rows = snapshot.forex.flatMap((asset) => asset.forecasts.map((forecast) => [
+    randomUUID(), asset.asset.id, asset.asset.symbol, forecast.horizon, asset.latest.date,
+    forecast.targetDate, asset.latest.value, forecast.p10, forecast.p50, forecast.p90,
+    forecast.probabilityUp, forecast.direction, forecast.confidence, forecast.risk,
+    forecast.model, asset.source, nowIso(),
+  ]));
+  if (!rows.length) return 0;
+  const placeholders = rows.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ");
+  const result = await executeWrite(`
+    INSERT IGNORE INTO forecast_publications (
       id, asset_id, symbol, horizon, issued_for_rate_date, target_date, latest_value,
       p10, p50, p90, probability_up, direction, confidence, risk, model, source, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  let inserted = 0;
-  for (const asset of snapshot.forex) {
-    for (const forecast of asset.forecasts) {
-      const result = insert.run(
-        randomUUID(), asset.asset.id, asset.asset.symbol, forecast.horizon, asset.latest.date,
-        forecast.targetDate, asset.latest.value, forecast.p10, forecast.p50, forecast.p90,
-        forecast.probabilityUp, forecast.direction, forecast.confidence, forecast.risk,
-        forecast.model, asset.source, nowIso(),
-      );
-      inserted += Number(result.changes);
-    }
-  }
-  return inserted;
+    ) VALUES ${placeholders}
+  `, rows.flat());
+  return result.affectedRows;
 }
 
 /**
  * تقييم التوقعات التي وصل تاريخها المستهدف دون تعديل قيمها الأصلية.
  * تستخدم أحدث سعر متاح عند تاريخ الهدف أو قبله من تاريخ الأصل.
  */
-export function evaluateForecastOutcomes(snapshot: Awaited<ReturnType<typeof getMarketSnapshot>>): number {
-  const db = getDb();
-  const rows = db.prepare(`
+export async function evaluateForecastOutcomes(snapshot: Awaited<ReturnType<typeof getMarketSnapshot>>): Promise<number> {
+  const rows = await queryRows<RowDataPacket & Record<string, unknown>>(`
     SELECT * FROM forecast_publications
     WHERE evaluated_at IS NULL AND target_date <= ?
-  `).all(snapshot.forex[0]?.latest.date ?? "") as Record<string, unknown>[];
+    ORDER BY target_date, id
+    LIMIT 1000
+  `, [snapshot.forex[0]?.latest.date ?? ""]);
   let evaluated = 0;
   for (const row of rows) {
     const asset = snapshot.forex.find((item) => item.asset.id === row.asset_id);
@@ -144,17 +143,17 @@ export function evaluateForecastOutcomes(snapshot: Awaited<ReturnType<typeof get
     const direction = String(row.direction);
     const directionCorrect = direction === "neutral" ? null
       : direction === "up" ? actual.value > latest : actual.value < latest;
-    db.prepare(`
+    const result = await executeWrite(`
       UPDATE forecast_publications SET actual_value = ?, actual_date = ?, inside_range = ?,
         p50_error_percent = ?, direction_correct = ?, evaluated_at = ?
       WHERE id = ? AND evaluated_at IS NULL
-    `).run(
+    `, [
       actual.value, actual.date, actual.value >= p10 && actual.value <= p90 ? 1 : 0,
       Math.abs(actual.value / p50 - 1) * 100,
       directionCorrect === null ? null : directionCorrect ? 1 : 0,
       nowIso(), String(row.id),
-    );
-    evaluated += 1;
+    ]);
+    evaluated += result.affectedRows;
   }
   return evaluated;
 }
@@ -163,83 +162,139 @@ export function evaluateForecastOutcomes(snapshot: Awaited<ReturnType<typeof get
  * تشغيل التقييم اليومي كاملا.
  * يعاد تشغيله بأمان؛ لا يرسل التنبيه نفسه مرتين لتاريخ السعر نفسه.
  */
-export async function evaluateAlerts() {
-  const runId = randomUUID();
-  const startedAt = nowIso();
-  getDb().prepare("INSERT INTO pipeline_runs (id, status, started_at) VALUES (?, 'running', ?)")
-    .run(runId, startedAt);
-  let snapshot;
-  try {
-    snapshot = await getMarketSnapshot();
-  } catch (error) {
-    getDb().prepare("UPDATE pipeline_runs SET status = 'failed', message = ?, finished_at = ? WHERE id = ?")
-      .run(error instanceof Error ? error.message : "market-data-failed", nowIso(), runId);
-    throw error;
+let pipelineRunning = false;
+
+/** معالجة تنبيه واحد وتسجيل حدثه قبل محاولة التسليم لمنع التكرار. */
+async function processAlert(
+  alert: ActiveAlertRow,
+  prices: Map<string, Awaited<ReturnType<typeof getMarketSnapshot>>["forex"][number]>,
+): Promise<{ evaluated: number; triggered: number; delivered: number }> {
+  const asset = prices.get(alert.asset_id);
+  if (!asset || alert.last_evaluated_rate_date === asset.latest.date) {
+    return { evaluated: 0, triggered: 0, delivered: 0 };
   }
-  const publicationsStored = storeForecastPublications(snapshot);
-  const outcomesEvaluated = evaluateForecastOutcomes(snapshot);
-  const prices = new Map(snapshot.forex.map((asset) => [asset.asset.id, asset]));
-  const alerts = getDb().prepare(`
-    SELECT alerts.*, users.locale, users.email,
-      users.notification_email_enabled, users.notification_push_enabled FROM alerts
-    JOIN users ON users.id = alerts.user_id
-    WHERE alerts.active = 1
-  `).all() as unknown as ActiveAlertRow[];
-  let evaluated = 0;
-  let triggered = 0;
-  let delivered = 0;
+  const normalizedAlert = {
+    ...alert,
+    threshold: Number(alert.threshold),
+    horizon: Number(alert.horizon),
+    last_condition_met: alert.last_condition_met === null ? null : Number(alert.last_condition_met),
+    notification_email_enabled: Number(alert.notification_email_enabled),
+    notification_push_enabled: Number(alert.notification_push_enabled),
+  };
+  const value = asset.latest.value;
+  const conditionMet = alertMatches(normalizedAlert, asset);
+  const isTriggered = conditionMet && normalizedAlert.last_condition_met !== 1;
+  await executeWrite(
+    "UPDATE alerts SET last_evaluated_rate_date = ?, last_condition_met = ?, updated_at = ? WHERE id = ?",
+    [asset.latest.date, conditionMet ? 1 : 0, nowIso(), alert.id],
+  );
+  if (!isTriggered) return { evaluated: 1, triggered: 0, delivered: 0 };
 
-  for (const alert of alerts) {
-    const asset = prices.get(alert.asset_id);
-    if (!asset || alert.last_evaluated_rate_date === asset.latest.date) continue;
-    evaluated += 1;
-    const value = asset.latest.value;
-    const conditionMet = alertMatches(alert, asset);
-    // التنبيه عند الانتقال إلى تحقق الشرط، لا كل يوم ما دام الشرط مستمرا.
-    const isTriggered = conditionMet && alert.last_condition_met !== 1;
-    getDb().prepare("UPDATE alerts SET last_evaluated_rate_date = ?, last_condition_met = ?, updated_at = ? WHERE id = ?")
-      .run(asset.latest.date, conditionMet ? 1 : 0, nowIso(), alert.id);
-    if (!isTriggered) continue;
+  const eventId = randomUUID();
+  const inserted = await executeWrite(`
+    INSERT IGNORE INTO alert_events (
+      id, alert_id, user_id, asset_id, symbol, operator, threshold,
+      observed_value, rate_date, delivery_status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `, [
+    eventId, alert.id, alert.user_id, alert.asset_id, alert.symbol, alert.operator,
+    normalizedAlert.threshold, value, asset.latest.date, "pending", nowIso(),
+  ]);
+  if (!inserted.affectedRows) return { evaluated: 1, triggered: 0, delivered: 0 };
 
-    const eventId = randomUUID();
-    const inserted = getDb().prepare(`
-      INSERT OR IGNORE INTO alert_events (
-        id, alert_id, user_id, asset_id, symbol, operator, threshold,
-        observed_value, rate_date, delivery_status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      eventId, alert.id, alert.user_id, alert.asset_id, alert.symbol, alert.operator,
-      alert.threshold, value, asset.latest.date, "pending", nowIso(),
+  const text = notificationText(normalizedAlert, value);
+  let status = normalizedAlert.notification_push_enabled
+    ? await sendPush(alert.user_id, text)
+    : "push-disabled";
+  if (normalizedAlert.notification_email_enabled) {
+    try {
+      await sendEmail({
+        to: alert.email,
+        subject: text.title,
+        text: text.body,
+        html: `<p>${text.body}</p><p>Oscovia</p>`,
+      });
+      status = status === "delivered" ? "delivered" : "email-delivered";
+    } catch {
+      if (status !== "delivered") status = "delivery-failed";
+    }
+  }
+  await executeWrite("UPDATE alert_events SET delivery_status = ? WHERE id = ?", [status, eventId]);
+  await executeWrite("UPDATE alerts SET last_triggered_at = ?, updated_at = ? WHERE id = ?", [nowIso(), nowIso(), alert.id]);
+  return { evaluated: 1, triggered: 1, delivered: status.includes("delivered") ? 1 : 0 };
+}
+
+export async function evaluateAlerts() {
+  if (pipelineRunning) throw new Error("pipeline-already-running");
+  pipelineRunning = true;
+  const pool = await getDb();
+  const lockConnection = await pool.getConnection();
+  const runId = randomUUID();
+  let runStarted = false;
+  try {
+    // قفل MySQL الاستشاري يمنع تشغيلين متزامنين حتى مع أكثر من نسخة خادم.
+    const [lockRows] = await lockConnection.execute<RowDataPacket[]>(
+      "SELECT GET_LOCK('oscovia-daily-pipeline', 0) AS acquired",
     );
-    if (!Number(inserted.changes)) continue;
-    triggered += 1;
-    const text = notificationText(alert, value);
-    let status = alert.notification_push_enabled
-      ? await sendPush(alert.user_id, text)
-      : "push-disabled";
-    if (alert.notification_email_enabled) {
-      try {
-        await sendEmail({
-          to: alert.email,
-          subject: text.title,
-          text: text.body,
-          html: `<p>${text.body}</p><p>Oscovia</p>`,
-        });
-        status = status === "delivered" ? "delivered" : "email-delivered";
-      } catch {
-        if (status !== "delivered") status = "delivery-failed";
+    if (Number(lockRows[0]?.acquired ?? 0) !== 1) throw new Error("pipeline-already-running");
+
+    await executeWrite(
+      "INSERT INTO pipeline_runs (id, status, started_at) VALUES (?, 'running', ?)",
+      [runId, nowIso()],
+    );
+    runStarted = true;
+    const snapshot = await getMarketSnapshot();
+    const publicationsStored = await storeForecastPublications(snapshot);
+    const outcomesEvaluated = await evaluateForecastOutcomes(snapshot);
+    const prices = new Map(snapshot.forex.map((asset) => [asset.asset.id, asset]));
+    let evaluated = 0;
+    let triggered = 0;
+    let delivered = 0;
+    let lastAlertId = "";
+
+    // قراءة التنبيهات بدفعات مؤشرية تمنع تحميل آلاف الصفوف دفعة واحدة في الذاكرة.
+    for (;;) {
+      const alerts = await queryRows<ActiveAlertRow>(`
+        SELECT alerts.*, users.locale, users.email,
+          users.notification_email_enabled, users.notification_push_enabled FROM alerts
+        JOIN users ON users.id = alerts.user_id
+        WHERE alerts.active = 1 AND alerts.id > ?
+        ORDER BY alerts.id
+        LIMIT 500
+      `, [lastAlertId]);
+      if (!alerts.length) break;
+      lastAlertId = alerts[alerts.length - 1].id;
+
+      // تزامن محدود يوازن سرعة التسليم مع عدم إغراق MySQL أو مزودي الإشعارات.
+      for (let index = 0; index < alerts.length; index += 10) {
+        const results = await Promise.all(
+          alerts.slice(index, index + 10).map((alert) => processAlert(alert, prices)),
+        );
+        for (const result of results) {
+          evaluated += result.evaluated;
+          triggered += result.triggered;
+          delivered += result.delivered;
+        }
       }
     }
-    if (status.includes("delivered")) delivered += 1;
-    getDb().prepare("UPDATE alert_events SET delivery_status = ? WHERE id = ?").run(status, eventId);
-    getDb().prepare("UPDATE alerts SET last_triggered_at = ?, updated_at = ? WHERE id = ?")
-      .run(nowIso(), nowIso(), alert.id);
-  }
 
-  getDb().prepare(`
-    UPDATE pipeline_runs SET status = 'success', evaluated = ?, triggered = ?, delivered = ?,
-      publications_stored = ?, outcomes_evaluated = ?, finished_at = ?
-    WHERE id = ?
-  `).run(evaluated, triggered, delivered, publicationsStored, outcomesEvaluated, nowIso(), runId);
-  return { evaluated, triggered, delivered, publicationsStored, outcomesEvaluated, generatedAt: snapshot.generatedAt };
+    await executeWrite(`
+      UPDATE pipeline_runs SET status = 'success', evaluated = ?, triggered = ?, delivered = ?,
+        publications_stored = ?, outcomes_evaluated = ?, finished_at = ?
+      WHERE id = ?
+    `, [evaluated, triggered, delivered, publicationsStored, outcomesEvaluated, nowIso(), runId]);
+    return { evaluated, triggered, delivered, publicationsStored, outcomesEvaluated, generatedAt: snapshot.generatedAt };
+  } catch (error) {
+    if (runStarted) {
+      await executeWrite(
+        "UPDATE pipeline_runs SET status = 'failed', message = ?, finished_at = ? WHERE id = ?",
+        [error instanceof Error ? error.message.slice(0, 500) : "pipeline-failed", nowIso(), runId],
+      ).catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    await lockConnection.execute("SELECT RELEASE_LOCK('oscovia-daily-pipeline')").catch(() => undefined);
+    lockConnection.release();
+    pipelineRunning = false;
+  }
 }

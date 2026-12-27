@@ -11,10 +11,10 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (user.emailVerified) return NextResponse.json({ ok: true, alreadyVerified: true });
-  if (!consumeRateLimit(rateLimitKey(request, user.email), 3, 60 * 60 * 1000)) {
+  if (!(await consumeRateLimit(rateLimitKey(request, user.email), 3, 60 * 60 * 1000))) {
     return NextResponse.json({ error: "too-many-attempts" }, { status: 429 });
   }
-  const token = createEmailToken(user.id, "verify-email");
+  const token = await createEmailToken(user.id, "verify-email");
   try {
     await sendVerificationEmail(user.email, `${appBaseUrl(request)}/verify-email?token=${encodeURIComponent(token)}`);
   } catch (error) {

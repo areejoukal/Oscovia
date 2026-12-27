@@ -1,11 +1,17 @@
 // مصادقة البريد وكلمة المرور والجلسات في Oscovia.
 // تستخدم scrypt مع ملح عشوائي، وملف تعريف HttpOnly، ولا تحفظ الجلسة إلا بصمة SHA-256.
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { configuredAppOrigin } from "./security";
 import { cookies, headers } from "next/headers";
-import { getDb, nowIso } from "./db";
+import type { RowDataPacket } from "mysql2/promise";
+import { executeWrite, nowIso, queryRows, withTransaction } from "./db";
 
 export const SESSION_COOKIE = "oscovia_session";
 const SESSION_DAYS = 30;
+const scryptAsync = promisify(scrypt);
+// بصمة وهمية ثابتة تجعل زمن رفض بريد غير موجود قريبا من زمن كلمة مرور خاطئة.
+const DUMMY_PASSWORD_HASH = "scrypt$oscovia-dummy-salt$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 export interface PublicUser {
   id: string;
@@ -21,7 +27,7 @@ export interface PublicUser {
   createdAt: string;
 }
 
-interface UserRow {
+interface UserRow extends RowDataPacket {
   id: string;
   email: string;
   display_name: string;
@@ -46,18 +52,18 @@ export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 254;
 }
 
-/** تجزئة كلمة المرور بـ scrypt وملح فريد لكل مستخدم. */
-export function hashPassword(password: string): string {
+/** تجزئة كلمة المرور بـ scrypt وملح فريد دون حجب حلقة أحداث الخادم. */
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("base64url");
-  const hash = scryptSync(password, salt, 64).toString("base64url");
+  const hash = Buffer.from(await scryptAsync(password, salt, 64) as Buffer).toString("base64url");
   return `scrypt$${salt}$${hash}`;
 }
 
-/** مقارنة كلمة المرور بزمن ثابت قدر الإمكان. */
-export function verifyPassword(password: string, stored: string): boolean {
+/** مقارنة كلمة المرور بزمن ثابت قدر الإمكان ودون حجب الخادم. */
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [algorithm, salt, expected] = stored.split("$");
   if (algorithm !== "scrypt" || !salt || !expected) return false;
-  const actual = scryptSync(password, salt, 64);
+  const actual = Buffer.from(await scryptAsync(password, salt, 64) as Buffer);
   const expectedBuffer = Buffer.from(expected, "base64url");
   return actual.length === expectedBuffer.length && timingSafeEqual(actual, expectedBuffer);
 }
@@ -85,43 +91,56 @@ function publicUser(row: UserRow): PublicUser {
 }
 
 /** إنشاء مستخدم جديد أو إعادة خطأ واضح إذا كان البريد مستخدما. */
-export function createUser(email: string, displayName: string, password: string): PublicUser {
-  const db = getDb();
+export async function createUser(email: string, displayName: string, password: string): Promise<PublicUser> {
   const normalized = normalizeEmail(email);
-  const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(normalized);
-  if (existing) throw new Error("email-already-used");
   const id = randomUUID();
   const createdAt = nowIso();
-  db.prepare(`
-    INSERT INTO users (id, email, display_name, password_hash, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(id, normalized, displayName.trim(), hashPassword(password), createdAt, createdAt);
+  try {
+    // القيد الفريد على البريد هو الحكم النهائي عند تسجيلين متزامنين.
+    await executeWrite(`
+      INSERT INTO users (id, email, display_name, password_hash, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `, [id, normalized, displayName.trim(), await hashPassword(password), createdAt, createdAt]);
+  } catch (error) {
+    if (typeof error === "object" && error && "code" in error && error.code === "ER_DUP_ENTRY") {
+      throw new Error("email-already-used");
+    }
+    throw error;
+  }
   return { id, email: normalized, displayName: displayName.trim(), locale: "ar", theme: "light", emailVerified: false, timezone: "Asia/Jerusalem", plan: "free", notificationEmailEnabled: true, notificationPushEnabled: true, createdAt };
 }
 
 /** التحقق من بيانات الدخول دون كشف ما إذا كان البريد موجودا. */
-export function authenticateUser(email: string, password: string): PublicUser | null {
-  const row = getDb().prepare("SELECT * FROM users WHERE email = ?").get(normalizeEmail(email)) as UserRow | undefined;
-  if (!row || !verifyPassword(password, row.password_hash)) return null;
+export async function authenticateUser(email: string, password: string): Promise<PublicUser | null> {
+  const [row] = await queryRows<UserRow>("SELECT * FROM users WHERE email = ? LIMIT 1", [normalizeEmail(email)]);
+  const passwordMatches = await verifyPassword(password, row?.password_hash ?? DUMMY_PASSWORD_HASH);
+  if (!row || !passwordMatches) return null;
   return publicUser(row);
+}
+
+/** التحقق من كلمة مرور مستخدم معروف لإجراءات حساسة مثل حذف الحساب. */
+export async function verifyUserPassword(userId: string, password: string): Promise<boolean> {
+  const [row] = await queryRows<RowDataPacket & { password_hash: string }>("SELECT password_hash FROM users WHERE id = ? LIMIT 1", [userId]);
+  return verifyPassword(password, row?.password_hash ?? DUMMY_PASSWORD_HASH);
 }
 
 /** إنشاء جلسة خادمية وتعيين ملف تعريف آمن للمتصفح. */
 export async function createSession(userId: string): Promise<void> {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  getDb().prepare(`
+  await executeWrite(`
     INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
     VALUES (?, ?, ?, ?, ?)
-  `).run(randomUUID(), userId, tokenHash(token), expiresAt.toISOString(), nowIso());
+  `, [randomUUID(), userId, tokenHash(token), expiresAt.toISOString(), nowIso()]);
   const cookieStore = await cookies();
   const requestHeaders = await headers();
   const forwardedProtocol = requestHeaders.get("x-forwarded-proto");
+  const canonicalProtocol = configuredAppOrigin() ? new URL(configuredAppOrigin()!).protocol : null;
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    // Secure مفعلة خلف HTTPS في الإنتاج، وتترك للتجربة المحلية عبر HTTP.
-    secure: process.env.NODE_ENV === "production" && forwardedProtocol === "https",
+    // Secure إلزامية في الإنتاج؛ لا يعتمد القرار على ترويسة بروكسي وحدها.
+    secure: process.env.NODE_ENV === "production" || canonicalProtocol === "https:" || forwardedProtocol === "https",
     path: "/",
     expires: expiresAt,
   });
@@ -132,11 +151,15 @@ export async function getCurrentUser(): Promise<PublicUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const row = getDb().prepare(`
-    SELECT users.* FROM sessions
+  const [row] = await queryRows<UserRow>(`
+    SELECT users.id, users.email, users.display_name, users.locale, users.theme,
+      users.email_verified_at, users.timezone, users.plan,
+      users.notification_email_enabled, users.notification_push_enabled, users.created_at
+    FROM sessions
     JOIN users ON users.id = sessions.user_id
     WHERE sessions.token_hash = ? AND sessions.expires_at > ?
-  `).get(tokenHash(token), nowIso()) as UserRow | undefined;
+    LIMIT 1
+  `, [tokenHash(token), nowIso()]);
   return row ? publicUser(row) : null;
 }
 
@@ -144,63 +167,69 @@ export async function getCurrentUser(): Promise<PublicUser | null> {
 export async function destroySession(): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (token) getDb().prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash(token));
+  if (token) await executeWrite("DELETE FROM sessions WHERE token_hash = ?", [tokenHash(token)]);
   cookieStore.delete(SESSION_COOKIE);
 }
 
+/** إنهاء جلسات المستخدم الأخرى بعد تغيير كلمة المرور مع إبقاء الجلسة الحالية. */
+export async function deleteOtherSessions(userId: string): Promise<void> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  if (!token) {
+    await executeWrite("DELETE FROM sessions WHERE user_id = ?", [userId]);
+    return;
+  }
+  await executeWrite("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", [userId, tokenHash(token)]);
+}
+
 /** تحديث تفضيلات اللغة والمظهر المرتبطة بالحساب. */
-export function updateUserPreferences(
+export async function updateUserPreferences(
   userId: string,
   input: { locale: string; theme: string; timezone: string; notificationEmailEnabled: boolean; notificationPushEnabled: boolean },
-): void {
-  getDb().prepare(`
+): Promise<void> {
+  await executeWrite(`
     UPDATE users SET locale = ?, theme = ?, timezone = ?,
       notification_email_enabled = ?, notification_push_enabled = ?, updated_at = ?
     WHERE id = ?
-  `).run(
+  `, [
     input.locale, input.theme, input.timezone,
     input.notificationEmailEnabled ? 1 : 0,
     input.notificationPushEnabled ? 1 : 0,
     nowIso(), userId,
-  );
+  ]);
 }
 
 /** حذف الحساب وكل بياناته المرتبطة عبر قيود الحذف المتسلسل. */
-export function deleteUser(userId: string): void {
-  getDb().prepare("DELETE FROM users WHERE id = ?").run(userId);
+export async function deleteUser(userId: string): Promise<void> {
+  await executeWrite("DELETE FROM users WHERE id = ?", [userId]);
 }
 
 
 /** البحث عن مستخدم بالبريد لعمليات الرسائل دون كشف وجوده في واجهة API. */
-export function findUserByEmail(email: string): PublicUser | null {
-  const row = getDb().prepare("SELECT * FROM users WHERE email = ?").get(normalizeEmail(email)) as UserRow | undefined;
+export async function findUserByEmail(email: string): Promise<PublicUser | null> {
+  const [row] = await queryRows<UserRow>("SELECT * FROM users WHERE email = ? LIMIT 1", [normalizeEmail(email)]);
   return row ? publicUser(row) : null;
 }
 
 /** تعليم البريد مؤكدا بعد استهلاك رمز صالح. */
-export function markEmailVerified(userId: string): void {
-  getDb().prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?")
-    .run(nowIso(), nowIso(), userId);
+export async function markEmailVerified(userId: string): Promise<void> {
+  await executeWrite(
+    "UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?",
+    [nowIso(), nowIso(), userId],
+  );
 }
 
 /** تغيير كلمة المرور وإنهاء كل الجلسات السابقة لحماية الحساب. */
-export function resetUserPassword(userId: string, password: string): void {
-  const db = getDb();
-  db.exec("BEGIN");
-  try {
-    db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
-      .run(hashPassword(password), nowIso(), userId);
-    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+export async function resetUserPassword(userId: string, password: string): Promise<void> {
+  const passwordHash = await hashPassword(password);
+  await withTransaction(async (connection) => {
+    await executeWrite("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", [passwordHash, nowIso(), userId], connection);
+    await executeWrite("DELETE FROM sessions WHERE user_id = ?", [userId], connection);
+  });
 }
 
 
 /** تحديث الاسم المعروض بعد التحقق من طوله في واجهة API. */
-export function updateDisplayName(userId: string, displayName: string): void {
-  getDb().prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?")
-    .run(displayName, nowIso(), userId);
+export async function updateDisplayName(userId: string, displayName: string): Promise<void> {
+  await executeWrite("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?", [displayName, nowIso(), userId]);
 }

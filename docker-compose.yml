@@ -1,0 +1,31 @@
+# MySQL 8 محلي لتطوير Oscovia واختبار الحمل الأساسي.
+# القيم هنا للتطوير المحلي فقط؛ في الإنتاج تستخدم أسرار بيئة الاستضافة.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: oscovia-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-oscovia}
+      MYSQL_USER: ${MYSQL_USER:-oscovia}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-oscovia-local-password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-oscovia-root-local-password}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-storage-engine=InnoDB
+      - --innodb-buffer-pool-size=512M
+      - --max-connections=300
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - oscovia-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$MYSQL_ROOT_PASSWORD\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+volumes:
+  oscovia-mysql-data:

@@ -302,3 +302,113 @@ main { padding:32px 0 64px; }
   .asset-grid, .learn-grid { gap:16px; }
   .tabs { margin:24px 0 16px; }
 }
+
+/* طبقة احترافية: حالات مكونات، مناطق أمان، تركيز، طباعة، وتباين قسري. */
+:root {
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+  --focus: var(--teal);
+  --danger: var(--ink);
+  --control-height: 48px;
+}
+html[data-theme="dark"] {
+  --focus: var(--teal-dark);
+  --accent: var(--teal-dark);
+  --danger: #f7f9fb;
+}
+body { min-height: 100vh; min-height: 100dvh; text-rendering: optimizeLegibility; }
+.app-shell { min-height: 100vh; min-height: 100dvh; padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+.topbar { padding-top: calc(16px + env(safe-area-inset-top)); }
+.bottom-nav { bottom: calc(16px + env(safe-area-inset-bottom)); }
+.account-action-shell { min-height: 100vh; min-height: 100dvh; }
+a, button, input, select, summary, [tabindex] { -webkit-tap-highlight-color: transparent; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
+summary:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+button, select, input { min-height: var(--control-height); }
+button { transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .16s ease; }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity: .58; }
+input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+::selection { background: var(--teal); color: white; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.search-field, .alert-value-field { flex: 1; min-width: 0; }
+.search-field input, .alert-value-field input { width: 100%; }
+.controls { flex-wrap: wrap; }
+.controls .segmented { flex: 1 1 320px; }
+.controls .segmented button { flex: 1; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.form-error { color: var(--danger); font-weight: 700; margin: 12px 0 0; }
+html[data-theme="dark"] .chart-forecast { stroke: var(--teal-dark); }
+html[data-theme="dark"] .chart-end { fill: var(--teal-dark); }
+.table-wrap { max-width: 100%; overscroll-behavior-inline: contain; scrollbar-gutter: stable; }
+.table-wrap:focus-visible { outline-offset: 2px; }
+th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+tbody tr:hover { background: var(--surface-2); }
+.history-filter { width: auto; max-width: 100%; flex-wrap: wrap; }
+.history-filter select { flex: 1 1 160px; }
+.account-panel .secondary-button { margin-top: 0; }
+.account-panel h2 { margin: 24px 0 0; font-size: 1.2rem; }
+.danger-zone {
+  display: grid; gap: 16px; padding: 20px; border: 1px solid var(--border);
+  border-radius: var(--radius-lg); background: var(--surface-2);
+}
+.danger-zone h2 { margin: 0; }
+.danger-button { color: var(--danger); border-color: var(--danger); }
+.text-button { color: var(--danger); }
+@media (hover: none) {
+  .asset-card:hover { transform: none; }
+}
+@media (max-width: 680px) {
+  .bottom-nav button { min-height: 62px; font-size: .8rem; line-height: 1.25; overflow-wrap: anywhere; }
+  .history-filter { width: 100%; }
+  .history-filter button { flex: 1 1 96px; }
+  .controls input { min-width: 0; }
+  .alert-controls > * { flex: 1 1 100%; }
+  .alert-controls .primary-button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .topbar { background: var(--bg); backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .asset-card, .panel, .hero, .bottom-nav, .tabs, .segmented { border: 1px solid CanvasText; }
+  .tabs button.active, .segmented button.active, .bottom-nav button.active {
+    background: Highlight; color: HighlightText; forced-color-adjust: none;
+  }
+  .chart-history, .chart-forecast { stroke: CanvasText; }
+}
+@media print {
+  .topbar, .bottom-nav, .hero-actions, .controls, .alert-box, .legal-footer { display: none !important; }
+  .app-shell { padding: 0; }
+  main { width: 100%; padding: 0; }
+  .hero, .asset-card, .panel { box-shadow: none; break-inside: avoid; }
+  a { color: inherit; text-decoration: none; }
+}
+@media (min-width: 1024px) {
+  .bottom-nav { bottom: 50%; }
+}
+@media (max-width: 680px) {
+  .bottom-nav { gap: 2px; padding: 6px; }
+  .bottom-nav button {
+    font-size: .72rem;
+    padding-inline: 1px;
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: none;
+  }
+}
