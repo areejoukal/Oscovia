@@ -8,6 +8,7 @@ Oscovia is a daily probabilistic Forex forecasting PWA in Arabic, English, and F
 - Twelve currency pairs are forecast for 1, 5, and 21 trading days.
 - Forecasts show P10, P50, P90, probability up, model confidence, risk, reasons, and calibration metrics.
 - The stock module is architecturally prepared but inactive. No fake stock prices or forecasts are shown.
+- The app starts with sign-in/create-account, then a personalized welcome and first-pair setup before the five app sections.
 - Landing explanation, FAQ, sorting, descriptive 20/60-day support and resistance, stale-data notice, PWA install/update prompts, and legal pages are included.
 - Daily alerts support price, forecast-range entry/exit, direction, and risk conditions, with email and Web Push delivery preferences.
 - Published forecasts are stored immutably, exposed in a filterable history, and evaluated against actual outcomes when their target date arrives.
@@ -15,7 +16,7 @@ Oscovia is a daily probabilistic Forex forecasting PWA in Arabic, English, and F
 - Internal admin status and safe pipeline reruns are available only to emails listed in `ADMIN_EMAILS`.
 - Email/password accounts use scrypt password hashing and hashed server sessions in HttpOnly cookies.
 - MySQL 8 with InnoDB and utf8mb4 stores users, sessions, watchlists, alerts, push subscriptions, alert events, and immutable forecast publications through an async `mysql2/promise` connection pool.
-- Signed-in watchlists, preferences, and alerts sync through the server. Guests keep local watchlists and alerts.
+- Verified accounts sync watchlists, preferences, and alerts through the server. Until email verification, watchlist choices and alerts stay on the current device.
 - A protected daily cron endpoint evaluates alerts once per rate date and sends Web Push when VAPID keys are configured.
 
 ## التشغيل السريع عبر Docker | Docker quick start
@@ -94,7 +95,7 @@ Configure one transactional email provider before public launch:
 
 - Resend: `RESEND_API_KEY` and `EMAIL_FROM`.
 - SMTP: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `EMAIL_FROM`.
-- Set `NEXT_PUBLIC_APP_URL` to the public HTTPS origin so email links point to the correct domain.
+- Set `NEXT_PUBLIC_APP_URL` to the public HTTPS origin so email links point to the correct domain. On Vercel, the production domain is used automatically when this variable is not set.
 
 Without a provider, development messages are written to `data/email-outbox.jsonl`. Production refuses the file outbox unless `EMAIL_ALLOW_FILE_OUTBOX=true` is explicitly set for a controlled test. Do not launch public accounts until the sender domain has SPF/DKIM/DMARC, backups and privacy terms are in place, and the production database is persistent.
 

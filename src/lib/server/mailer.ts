@@ -3,6 +3,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import nodemailer from "nodemailer";
+import { configuredAppUrl } from "@/lib/app-url";
 
 interface EmailMessage {
   to: string;
@@ -13,7 +14,7 @@ interface EmailMessage {
 
 /** رابط الموقع العام المستخدم داخل رسائل التأكيد والاستعادة. */
 export function appBaseUrl(request: Request): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+  const configured = configuredAppUrl();
   if (configured) {
     const url = new URL(configured);
     // استثناء صريح وضيق للتشغيل المحلي عبر Docker: HTTP مسموح فقط على localhost

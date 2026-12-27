@@ -1,5 +1,5 @@
 // واجهة Oscovia التفاعلية للنسخة الأولى.
-// تعرض الفوركس الفعلي ووحدة الأسهم غير المفعلة، مع متابعة وتنبيهات محلية حتى مرحلة الحسابات.
+// تبدأ بتسجيل الدخول أو إنشاء الحساب، ثم صفحة ترحيب وإعداد أولي، وبعدها أقسام التطبيق.
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import type { AssetSnapshot, Horizon, Locale, MarketSnapshot } from "@/lib/types
 
 type Section = "market" | "watchlist" | "forecasts" | "learn" | "account";
 type MarketTab = "forex" | "stocks";
+type AppStage = "checking" | "auth" | "welcome" | "app";
 
 interface LocalAlert {
   id: string;
@@ -207,6 +208,11 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
   const [alertValue, setAlertValue] = useState("");
   const [online, setOnline] = useState(true);
   const [user, setUser] = useState<AccountUser | null>(null);
+  const [appStage, setAppStage] = useState<AppStage>("checking");
+  const [welcomeKind, setWelcomeKind] = useState<"new" | "returning">("new");
+  const [emailDeliveryFailed, setEmailDeliveryFailed] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [authName, setAuthName] = useState("");
   const [authEmail, setAuthEmail] = useState("");
@@ -234,6 +240,8 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
   const [alertError, setAlertError] = useState("");
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
   const sectionHeadingRef = useRef<HTMLHeadingElement>(null);
+  const authHeadingRef = useRef<HTMLHeadingElement>(null);
+  const welcomeHeadingRef = useRef<HTMLHeadingElement>(null);
   const t = dictionary[locale];
 
   // استعادة تفضيلات الجهاز فقط؛ لا ترسل هذه البيانات إلى الخادم في هذه المرحلة.
@@ -249,19 +257,36 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
       setSection(hashSection);
     }
     requestJson("/api/auth/me")
-      .then((response) => response.json())
+      .then(async (response) => {
+        if (!response.ok) throw new Error("session-check-failed");
+        return response.json();
+      })
       .then((data) => {
-        if (!data.user) return;
+        if (!data.user) {
+          setAppStage("auth");
+          return;
+        }
         setUser(data.user);
         setLocale(data.user.locale);
         setTheme(data.user.theme);
-        setWatchlist(data.watchlist ?? []);
+        const serverWatchlist = Array.isArray(data.watchlist) ? data.watchlist : [];
+        const localWatchlist = parseStoredWatchlist(localStorage.getItem("oscovia-watchlist"));
+        const mergedWatchlist = [...new Set([...serverWatchlist, ...localWatchlist])];
+        setWatchlist(mergedWatchlist);
+        if (data.user.emailVerified && mergedWatchlist.length > serverWatchlist.length) {
+          requestJson("/api/watchlist", {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ watchlist: mergedWatchlist }),
+          }).catch(() => undefined);
+        }
         setAlerts((data.alerts ?? []).map((alert: { id: string; assetId: string; symbol: string; type: "price" | "range" | "direction" | "risk"; operator: string; threshold: number; horizon: number }) => ({
           id: alert.id, assetId: alert.assetId, symbol: alert.symbol, type: alert.type,
           operator: alert.operator, value: alert.threshold, horizon: alert.horizon, server: true,
         })));
+        setWelcomeKind("returning");
+        setAppStage(sessionStorage.getItem(`oscovia-welcomed-${data.user.id}`) === "true" ? "app" : "welcome");
       })
-      .catch(() => undefined);
+      .catch(() => setAppStage("auth"));
     const beforeInstall = (event: Event) => { event.preventDefault(); setInstallPrompt(event); };
     window.addEventListener("beforeinstallprompt", beforeInstall);
     const updateOnline = () => setOnline(navigator.onLine);
@@ -300,6 +325,12 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
       }).catch(() => undefined);
     }
   }, [locale, theme, user]);
+
+  // نقل التركيز إلى عنوان شاشة الدخول أو الترحيب عند انتقال مرحلة التطبيق.
+  useEffect(() => {
+    if (appStage === "auth") authHeadingRef.current?.focus({ preventScroll: true });
+    if (appStage === "welcome") welcomeHeadingRef.current?.focus({ preventScroll: true });
+  }, [appStage, authMode]);
 
   // تحميل السجل والإدارة عند الحاجة فقط يخفف فتح السوق على الهاتف.
   useEffect(() => {
@@ -366,7 +397,7 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
     const next = watchlist.includes(assetId) ? watchlist.filter((id) => id !== assetId) : [...watchlist, assetId];
     setWatchlist(next);
     setStatusMessage("");
-    if (!user) {
+    if (!user || !user.emailVerified) {
       localStorage.setItem("oscovia-watchlist", JSON.stringify(next));
       setStatusMessage(t.saved);
       return;
@@ -398,7 +429,7 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
     setAlertError("");
     setBusyAction("save-alert");
     try {
-      if (user) {
+      if (user?.emailVerified) {
         const response = await requestJson("/api/alerts", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ assetId: selected.asset.id, type: alertType, operator: alertCondition, threshold: value, horizon }),
@@ -435,7 +466,7 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
       }
       const next = alerts.filter((item) => item.id !== alert.id);
       setAlerts(next);
-      if (!user) localStorage.setItem("oscovia-alerts", JSON.stringify(next));
+      if (!user || !user.emailVerified) localStorage.setItem("oscovia-alerts", JSON.stringify(next));
       setStatusMessage(t.saved);
     } catch {
       setAlerts(previous);
@@ -445,33 +476,68 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
     }
   }
 
-  /** إرسال نموذج الدخول أو التسجيل ثم تحميل البيانات المتزامنة. */
+  /** إرسال نموذج الدخول أو التسجيل ثم الانتقال إلى صفحة الترحيب. */
   async function submitAuth(event: FormEvent) {
     event.preventDefault();
     setAuthMessage("");
+    if (authMode === "register" && !acceptedTerms) {
+      setAuthMessage(t.acceptTermsError);
+      return;
+    }
     setBusyAction("auth");
     try {
       const response = await requestJson(authMode === "register" ? "/api/auth/register" : "/api/auth/login", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ displayName: authName, email: authEmail, password: authPassword }),
       });
-      if (!response.ok) throw new Error("auth-failed");
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const errorCode = typeof data?.error === "string" ? data.error : "";
+        if (errorCode === "email-already-used") setAuthMessage(t.emailAlreadyUsed);
+        else if (errorCode === "invalid-credentials") setAuthMessage(t.invalidCredentials);
+        else if (errorCode === "too-many-attempts") setAuthMessage(t.tooManyAttempts);
+        else if (response.status >= 500) setAuthMessage(t.serviceUnavailable);
+        else setAuthMessage(t.authError);
+        return;
+      }
       setUser(data.user);
+      setLocale(data.user.locale);
+      setTheme(data.user.theme);
       setAuthPassword("");
+      setEmailDeliveryFailed(data.emailDelivery === "failed");
       const me = await requestJson("/api/auth/me").then((item) => item.json()).catch(() => null);
       if (me?.user) {
-        setWatchlist(Array.isArray(me.watchlist) ? me.watchlist : []);
+        const serverWatchlist = Array.isArray(me.watchlist) ? me.watchlist : [];
+        const localWatchlist = parseStoredWatchlist(localStorage.getItem("oscovia-watchlist"));
+        setWatchlist([...new Set([...serverWatchlist, ...localWatchlist])]);
         setAlerts((Array.isArray(me.alerts) ? me.alerts : []).map((alert: { id: string; assetId: string; symbol: string; type: "price" | "range" | "direction" | "risk"; operator: string; threshold: number; horizon: number }) => ({
           id: alert.id, assetId: alert.assetId, symbol: alert.symbol, type: alert.type,
           operator: alert.operator, value: alert.threshold, horizon: alert.horizon, server: true,
         })));
       }
+      setWelcomeKind(authMode === "register" ? "new" : "returning");
+      setSection("market");
+      setAppStage("welcome");
+      history.replaceState(null, "", "#welcome");
+      window.scrollTo({ top: 0, behavior: "auto" });
     } catch {
-      setAuthMessage(t.authError);
+      setAuthMessage(t.serviceUnavailable);
     } finally {
       setBusyAction(null);
     }
+  }
+
+  /** إنهاء صفحة الترحيب وفتح قسم التطبيق المطلوب. */
+  function enterApp(nextSection: Section = "market") {
+    if (user) sessionStorage.setItem(`oscovia-welcomed-${user.id}`, "true");
+    setAppStage("app");
+    setSection(nextSection);
+    history.replaceState(null, "", `#${nextSection}`);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      sectionHeadingRef.current?.focus({ preventScroll: true });
+      window.setTimeout(() => window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior }), 80);
+    });
   }
 
   /** إنهاء الجلسة والعودة إلى البيانات المحلية دون حذفها. */
@@ -482,9 +548,14 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
     } catch {
       // حتى عند تعذر الشبكة ننهي العرض المحلي، وتنتهي جلسة الخادم بوقتها الطبيعي.
     } finally {
+      if (user) sessionStorage.removeItem(`oscovia-welcomed-${user.id}`);
       setUser(null);
       setWatchlist(parseStoredWatchlist(localStorage.getItem("oscovia-watchlist")));
       setAlerts(parseStoredAlerts(localStorage.getItem("oscovia-alerts")));
+      setAuthMode("login");
+      setSection("market");
+      setAppStage("auth");
+      history.replaceState(null, "", "#login");
       setBusyAction(null);
     }
   }
@@ -566,7 +637,7 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
   ];
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${appStage !== "app" ? "entry-shell" : ""}`}>
       <a className="skip-link" href="#main-content">{locale === "ar" ? "تخطي إلى المحتوى" : locale === "fr" ? "Aller au contenu" : "Skip to content"}</a>
       <header className="topbar">
         <div className="brand">
@@ -574,6 +645,12 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
           <div><strong>Oscovia</strong><span>{t.tagline}</span></div>
         </div>
         <div className="top-actions">
+          {user && appStage !== "auth" && appStage !== "checking" && (
+            <button type="button" className="user-chip" onClick={() => appStage === "app" ? navigateSection("account") : enterApp("account")} aria-label={`${t.account}: ${user.displayName}`}>
+              <span aria-hidden="true">{user.displayName.trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join("")}</span>
+              <strong>{user.displayName}</strong>
+            </button>
+          )}
           <select value={locale} onChange={(event) => setLocale(event.target.value as Locale)} aria-label={t.language}>
             <option value="ar">العربية</option><option value="en">English</option><option value="fr">Français</option>
           </select>
@@ -586,20 +663,158 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
       <div aria-live="polite">
         {!online && <div className="notice" role="status">{t.offline}</div>}
         {updateAvailable && <div className="notice" role="status">{t.updateAvailable} <button type="button" className="text-button" onClick={() => location.reload()}>{t.reload}</button></div>}
-        {installPrompt && !installDismissed && <div className="notice notice-actions" role="status">
+        {appStage === "app" && installPrompt && !installDismissed && <div className="notice notice-actions" role="status">
           <button type="button" className="primary-button" onClick={async () => {
             const promptEvent = installPrompt as Event & { prompt: () => Promise<void> };
             await promptEvent.prompt(); setInstallPrompt(null);
           }}>{t.installApp}</button>
           <button type="button" className="text-button" onClick={() => setInstallDismissed(true)}>{t.dismiss}</button>
         </div>}
-        {Date.now() - new Date(`${selected.latest.date}T00:00:00Z`).getTime() > 4 * 24 * 60 * 60 * 1000 &&
+        {appStage === "app" && Date.now() - new Date(`${selected.latest.date}T00:00:00Z`).getTime() > 4 * 24 * 60 * 60 * 1000 &&
           <div className="notice" role="status">{t.staleData} {selected.latest.date}</div>}
         {statusMessage && <div className="notice" role="status">{statusMessage}</div>}
       </div>
 
       <main id="main-content">
-        {section === "market" && (
+
+        {appStage === "checking" && (
+          <section className="session-check" role="status" aria-live="polite">
+            <img src="/favicon.svg" alt="" width="72" height="72" />
+            <strong>Oscovia</strong>
+            <span className="session-spinner" aria-hidden="true" />
+            <p>{t.checkingSession}</p>
+          </section>
+        )}
+
+        {appStage === "auth" && (
+          <section className="entry-layout">
+            <div className="entry-intro">
+              <p className="eyebrow">{t.dailyReference} · ECB / Frankfurter</p>
+              <h1>{t.authIntroTitle}</h1>
+              <p>{t.authIntroText}</p>
+              <ul className="entry-benefits">
+                {t.authBenefits.map((benefit) => <li key={benefit}><span aria-hidden="true">✓</span>{benefit}</li>)}
+              </ul>
+              <div className="source-box entry-preview">
+                <span>{t.updated}: <bdi dir="ltr">{selected.latest.date}</bdi></span>
+                <div className="hero-forecast">
+                  <strong dir="ltr">{selected.asset.symbol}</strong>
+                  <span dir="ltr">P50 {formatPrice(selectedForecast.p50, "en")}</span>
+                  <span>{t.range80} <bdi dir="ltr">{formatPrice(selectedForecast.p10, "en")}–{formatPrice(selectedForecast.p90, "en")}</bdi></span>
+                  <span>{t.probabilityUp} <bdi dir="ltr">{Math.round(selectedForecast.probabilityUp * 100)}%</bdi> · {t.risk} {t[selectedForecast.risk]}</span>
+                </div>
+              </div>
+              <p className="hero-disclaimer">{t.disclaimer}</p>
+            </div>
+
+            <section className="panel auth-card" aria-labelledby="auth-title">
+              <div className="auth-brand">
+                <img src="/favicon.svg" alt="" width="48" height="48" />
+                <div><strong>Oscovia</strong><span>{t.tagline}</span></div>
+              </div>
+              <h2 id="auth-title" ref={authHeadingRef} tabIndex={-1}>{authMode === "login" ? t.loginTitle : t.registerTitle}</h2>
+              <p className="auth-intro-text">{authMode === "login" ? t.loginText : t.registerText}</p>
+              <div className="segmented auth-tabs" aria-label={t.account}>
+                <button type="button" className={authMode === "login" ? "active" : ""} aria-pressed={authMode === "login"} onClick={() => { setAuthMode("login"); setAuthMessage(""); history.replaceState(null, "", "#login"); }}>{t.signIn}</button>
+                <button type="button" className={authMode === "register" ? "active" : ""} aria-pressed={authMode === "register"} onClick={() => { setAuthMode("register"); setAuthMessage(""); history.replaceState(null, "", "#register"); }}>{t.signUp}</button>
+              </div>
+              <form className="account-form entry-form" onSubmit={submitAuth}>
+                {authMode === "register" && (
+                  <label htmlFor="entry-name">{t.displayName}
+                    <input id="entry-name" required minLength={2} maxLength={80} value={authName} onChange={(event) => setAuthName(event.target.value)} autoComplete="name" placeholder={locale === "ar" ? "مثال: أريج عوكل" : locale === "fr" ? "Ex. Areej Oukal" : "e.g. Areej Oukal"} />
+                  </label>
+                )}
+                <label htmlFor="entry-email">{t.email}
+                  <input id="entry-email" required type="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} autoComplete="email" dir="ltr" placeholder="name@example.com" />
+                </label>
+                <div className="form-field"><label htmlFor="entry-password">{t.password}</label>
+                  <span className="password-field">
+                    <input id="entry-password" required minLength={10} maxLength={128} type={showPassword ? "text" : "password"} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} autoComplete={authMode === "register" ? "new-password" : "current-password"} dir="ltr" aria-describedby={authMode === "register" ? "entry-password-hint" : undefined} />
+                    <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-pressed={showPassword} aria-label={showPassword ? t.hidePassword : t.showPassword}>
+                      {showPassword ? "◉" : "◎"}
+                    </button>
+                  </span>
+                  {authMode === "register" && <small id="entry-password-hint">{t.passwordHint}</small>}
+                </div>
+                {authMode === "register" && (
+                  <label className="check-label terms-check">
+                    <input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} />
+                    <span>{t.acceptTerms} <a href="/terms" target="_blank" rel="noreferrer">{t.termsLink}</a> · <a href="/privacy" target="_blank" rel="noreferrer">{t.privacyLink}</a></span>
+                  </label>
+                )}
+                {authMessage && <p className="form-error" role="alert">{authMessage}</p>}
+                <button type="submit" className="primary-button auth-submit" disabled={busyAction === "auth"}>
+                  {busyAction === "auth" ? t.working : authMode === "register" ? t.signUp : t.signIn}
+                </button>
+              </form>
+              {authMode === "login" && <a className="account-link auth-forgot" href="/forgot-password">{t.forgotPassword}</a>}
+              <p className="auth-switch">
+                {authMode === "login" ? t.newToOscovia : t.alreadyHaveAccount}{" "}
+                <button type="button" className="text-button" onClick={() => { const nextMode = authMode === "login" ? "register" : "login"; setAuthMode(nextMode); setAuthMessage(""); history.replaceState(null, "", `#${nextMode}`); }}>
+                  {authMode === "login" ? t.signUp : t.signIn}
+                </button>
+              </p>
+            </section>
+          </section>
+        )}
+
+        {appStage === "welcome" && user && (
+          <section className="welcome-layout">
+            <div className="welcome-hero">
+              <div className="welcome-avatar" aria-hidden="true">{user.displayName.trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join("")}</div>
+              <p className="eyebrow">{t.accountReady}</p>
+              <h1 ref={welcomeHeadingRef} tabIndex={-1}>{t.welcome}، {user.displayName}</h1>
+              <p>{welcomeKind === "new" ? t.welcomeNewText : t.welcomeBackText}</p>
+              <div className="welcome-status">
+                <span dir="ltr">{user.email}</span>
+                <strong>{user.emailVerified ? t.emailVerified : t.verifyEmailNotice}</strong>
+                {!user.emailVerified && <span>{t.localUntilVerified}</span>}
+                {emailDeliveryFailed && <span>{t.emailDeliveryFailed}</span>}
+                {!user.emailVerified && (
+                  <button type="button" className="hero-secondary" disabled={busyAction === "resend-verification"} onClick={resendVerification}>
+                    {busyAction === "resend-verification" ? t.working : t.resendVerification}
+                  </button>
+                )}
+                {authMessage && <span role="status">{authMessage}</span>}
+              </div>
+              <div className="welcome-stats">
+                <div><strong>{watchlist.length}</strong><span>{t.watchlist}</span></div>
+                <div><strong>{alerts.length}</strong><span>{t.createAlert}</span></div>
+                <div><strong dir="ltr">{selected.latest.date}</strong><span>{t.updated}</span></div>
+              </div>
+            </div>
+
+            <section className="panel onboarding-panel" aria-labelledby="onboarding-title">
+              <h2 id="onboarding-title">{t.choosePairsTitle}</h2>
+              <p>{t.choosePairsText}</p>
+              <p className="selected-count" aria-live="polite"><strong>{watchlist.length}</strong> {t.selectedPairs}</p>
+              <div className="pair-chip-grid">
+                {initialSnapshot.forex.map((snapshot) => {
+                  const watched = watchlist.includes(snapshot.asset.id);
+                  return (
+                    <button type="button" key={snapshot.asset.id} className={`pair-chip ${watched ? "selected" : ""}`} aria-pressed={watched} onClick={() => toggleWatch(snapshot.asset.id)}>
+                      <span dir="ltr">{snapshot.asset.symbol}</span>
+                      <small>{snapshot.asset.names[locale]}</small>
+                      <i aria-hidden="true">{watched ? "✓" : "+"}</i>
+                    </button>
+                  );
+                })}
+              </div>
+              <ol className="onboarding-steps">
+                {t.onboardingSteps.map(([title, text], index) => (
+                  <li key={title}><span>{index + 1}</span><div><strong>{title}</strong><p>{text}</p></div></li>
+                ))}
+              </ol>
+              <div className="welcome-actions">
+                <button type="button" className="primary-button" onClick={() => enterApp("market")}>{t.startUsing}</button>
+                <button type="button" className="secondary-button" onClick={() => { enterApp("market"); window.setTimeout(() => selectAsset(watchlist[0] ?? selected.asset.id), 80); }}>{t.createFirstAlert}</button>
+                <button type="button" className="text-button" onClick={() => enterApp("forecasts")}>{t.reviewForecasts}</button>
+              </div>
+            </section>
+          </section>
+        )}
+
+        {appStage === "app" && section === "market" && (
           <>
             <section className="hero">
               <div>
@@ -608,7 +823,7 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
                 <p>{t.heroText}</p>
                 <div className="hero-actions">
                   <a className="primary-button hero-cta" href="#market-list">{t.heroCta}</a>
-                  <button type="button" className="hero-secondary" onClick={() => navigateSection("account")}>{t.heroAccountCta}</button>
+                  <button type="button" className="hero-secondary" onClick={() => navigateSection("account")}>{user ? t.account : t.heroAccountCta}</button>
                 </div>
                 <ul className="trust-list">{t.trustItems.map((item) => <li key={item}>{item}</li>)}</ul>
                 <p className="hero-disclaimer">{t.disclaimer}</p>
@@ -753,7 +968,7 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
           </>
         )}
 
-        {section === "watchlist" && (
+        {appStage === "app" && section === "watchlist" && (
           <section>
             <h1 ref={sectionHeadingRef} tabIndex={-1}>{t.watchlist}</h1>
             {watchedAssets.length ? (
@@ -769,7 +984,7 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
           </section>
         )}
 
-        {section === "forecasts" && (
+        {appStage === "app" && section === "forecasts" && (
           <section>
             <h1 ref={sectionHeadingRef} tabIndex={-1}>{t.historyTitle}</h1><p className="lead">{t.historyText}</p>
             <div className="table-wrap" tabIndex={0} aria-label={t.historyTitle}><table>
@@ -814,13 +1029,13 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
           </section>
         )}
 
-        {section === "learn" && (
+        {appStage === "app" && section === "learn" && (
           <section><h1 ref={sectionHeadingRef} tabIndex={-1}>{t.learnTitle}</h1><div className="learn-grid">
             {t.learnItems.map(([title, text]) => <article className="panel" key={title}><h2>{title}</h2><p>{text}</p></article>)}
           </div></section>
         )}
 
-        {section === "account" && (
+        {appStage === "app" && section === "account" && (
           <section className="panel account-panel">
             <h1 ref={sectionHeadingRef} tabIndex={-1}>{t.accountTitle}</h1>
             {user ? (
@@ -914,7 +1129,10 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
                     body: JSON.stringify({ password: deletePassword }),
                   });
                   if (!response.ok) throw new Error("delete-failed");
+                  if (user) sessionStorage.removeItem(`oscovia-welcomed-${user.id}`);
                   setUser(null); setWatchlist([]); setAlerts([]); setDeletePassword("");
+                  setAuthMode("register"); setSection("market"); setAppStage("auth");
+                  history.replaceState(null, "", "#register");
                 } catch {
                   setAccountMessage(t.actionFailed);
                 } finally {
@@ -942,13 +1160,13 @@ export default function OscoviaApp({ initialSnapshot }: { initialSnapshot: Marke
         <a href="/cookies">{locale === "ar" ? "ملفات تعريف الارتباط" : locale === "fr" ? "Cookies" : "Cookies"}</a>
       </footer>
 
-      <nav className="bottom-nav" aria-label="Oscovia">
+      {appStage === "app" && <nav className="bottom-nav" aria-label="Oscovia">
         {navItems.map((item) => (
           <button type="button" key={item.id} className={section === item.id ? "active" : ""} aria-current={section === item.id ? "page" : undefined} onClick={() => navigateSection(item.id)}>
             <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={item.icon} /></svg>{item.label}
           </button>
         ))}
-      </nav>
+      </nav>}
     </div>
   );
 }

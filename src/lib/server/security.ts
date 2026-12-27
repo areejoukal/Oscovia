@@ -3,16 +3,11 @@
 import { createHash } from "node:crypto";
 import type { RowDataPacket } from "mysql2/promise";
 import { executeWrite, nowIso, queryRows, withTransaction } from "./db";
+import { configuredAppUrl } from "@/lib/app-url";
 
 /** الأصل القانوني المضبوط للنشر، إن وجد، دون قبول قيم غير صالحة. */
 export function configuredAppOrigin(): string | null {
-  const configured = process.env.NEXT_PUBLIC_APP_URL;
-  if (!configured) return null;
-  try {
-    return new URL(configured).origin;
-  } catch {
-    return null;
-  }
+  return configuredAppUrl();
 }
 
 /** التحقق أن طلب التعديل صادر من أصل الموقع نفسه بالمخطط والمضيف والمنفذ. */

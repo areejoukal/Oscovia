@@ -412,3 +412,160 @@ tbody tr:hover { background: var(--surface-2); }
     hyphens: none;
   }
 }
+
+
+/* بداية التطبيق: دخول وإنشاء حساب، ثم ترحيب وإعداد أولي قبل أقسام السوق. */
+.entry-shell { padding-bottom: 24px; }
+.entry-shell main { padding-top: 32px; }
+.user-chip {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text);
+}
+html[dir="rtl"] .user-chip { padding: 4px 4px 4px 12px; }
+.user-chip span, .welcome-avatar {
+  display: grid; place-items: center; border-radius: 50%;
+  background: var(--teal); color: white; font-weight: 800;
+}
+.user-chip span { width: 36px; height: 36px; }
+.user-chip strong { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-check {
+  min-height: min(620px, calc(100dvh - 190px)); display: grid; place-content: center;
+  justify-items: center; gap: 16px; text-align: center;
+}
+.session-check strong { font-family: "IBM Plex Mono", monospace; font-size: 2rem; letter-spacing: -.04em; }
+.session-check p { margin: 0; color: var(--muted); }
+.session-spinner {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 4px solid var(--border); border-top-color: var(--teal);
+  animation: oscovia-spin .8s linear infinite;
+}
+@keyframes oscovia-spin { to { transform: rotate(360deg); } }
+.entry-layout, .welcome-layout {
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(360px, .95fr);
+  gap: 32px; align-items: stretch;
+}
+.entry-intro, .welcome-hero {
+  padding: clamp(28px, 5vw, 52px); border-radius: 32px;
+  background: var(--ink); color: white; box-shadow: var(--shadow);
+}
+.entry-intro h1, .welcome-hero h1 {
+  margin: 8px 0 16px; font-size: clamp(2.1rem, 5vw, 4rem);
+  line-height: 1.12; letter-spacing: -.04em;
+}
+.entry-intro > p, .welcome-hero > p { color: #cbd5e1; line-height: 1.9; max-width: 680px; }
+.entry-benefits { display: grid; gap: 12px; padding: 0; margin: 28px 0; list-style: none; }
+.entry-benefits li { display: flex; align-items: center; gap: 12px; color: #e2e8f0; font-weight: 700; }
+.entry-benefits span {
+  width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--teal); color: white;
+}
+.entry-preview { margin-top: 28px; }
+.auth-card { align-self: center; display: grid; gap: 18px; padding: clamp(24px, 4vw, 40px); }
+.auth-brand { display: flex; align-items: center; gap: 12px; }
+.auth-brand strong { display: block; font-family: "IBM Plex Mono", monospace; font-size: 1.35rem; }
+.auth-brand span { display: block; color: var(--muted); font-size: .88rem; }
+.auth-card h2 { margin: 8px 0 0; font-size: clamp(1.8rem, 4vw, 2.5rem); line-height: 1.2; }
+.auth-intro-text { margin: 0; color: var(--muted); line-height: 1.85; }
+.auth-tabs { width: 100%; }
+.auth-tabs button { flex: 1; }
+.entry-form { gap: 16px; }
+.form-field { display: grid; gap: 8px; font-weight: 700; }
+.form-field small { color: var(--muted); font-weight: 400; }
+.password-field { position: relative; display: block; }
+.password-field input { width: 100%; padding-inline-end: 56px; }
+.password-toggle {
+  position: absolute; inset-inline-end: 4px; top: 4px; width: 40px; min-height: 40px;
+  border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 1.15rem;
+}
+.terms-check { align-items: flex-start !important; font-weight: 500 !important; line-height: 1.7; }
+.terms-check input { margin-top: 3px; flex: 0 0 auto; }
+.terms-check a { color: var(--teal); font-weight: 800; }
+html[data-theme="dark"] .terms-check a { color: var(--teal-dark); }
+.auth-submit { width: 100%; min-height: 52px; font-size: 1.02rem; }
+.auth-forgot { justify-self: start; }
+.auth-switch { margin: 0; color: var(--muted); text-align: center; }
+.auth-switch .text-button { color: var(--teal); padding-inline: 4px; }
+html[data-theme="dark"] .auth-switch .text-button { color: var(--teal-dark); }
+.welcome-avatar { width: 72px; height: 72px; margin-bottom: 28px; font-size: 1.5rem; }
+.welcome-status {
+  display: grid; gap: 8px; margin-top: 28px; padding: 20px;
+  border: 1px solid #24344a; border-radius: 24px; background: #121c2b; color: #cbd5e1; line-height: 1.75;
+}
+.welcome-status strong { color: white; }
+.welcome-status .hero-secondary { justify-self: start; margin-top: 8px; }
+.welcome-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.welcome-stats div { padding: 16px; border: 1px solid #24344a; border-radius: 20px; background: #121c2b; }
+.welcome-stats strong { display: block; font-family: "IBM Plex Mono", monospace; font-size: 1.15rem; overflow-wrap: anywhere; }
+.welcome-stats span { display: block; margin-top: 4px; color: #a9b7c6; font-size: .86rem; }
+.onboarding-panel { display: grid; align-content: start; gap: 18px; padding: clamp(24px, 4vw, 40px); }
+.onboarding-panel h2 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.4rem); }
+.onboarding-panel > p { margin: 0; color: var(--muted); line-height: 1.85; }
+.selected-count { color: var(--text) !important; }
+.selected-count strong { color: var(--teal); font-family: "IBM Plex Mono", monospace; font-size: 1.25rem; }
+html[data-theme="dark"] .selected-count strong { color: var(--teal-dark); }
+.pair-chip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pair-chip {
+  position: relative; min-height: 76px; display: grid; align-content: center; gap: 3px;
+  padding: 12px 34px 12px 12px; border: 1px solid var(--border); border-radius: 18px;
+  background: var(--surface); color: var(--text); text-align: start;
+}
+html[dir="rtl"] .pair-chip { padding: 12px 12px 12px 34px; }
+.pair-chip span { font-family: "IBM Plex Mono", monospace; font-weight: 800; }
+.pair-chip small { color: var(--muted); line-height: 1.45; }
+.pair-chip i {
+  position: absolute; inset-inline-end: 10px; top: 10px; width: 24px; height: 24px;
+  display: grid; place-items: center; border-radius: 50%; background: var(--surface-2);
+  color: var(--muted); font-style: normal; font-weight: 800;
+}
+.pair-chip.selected { border-color: var(--teal); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--teal); }
+.pair-chip.selected i { background: var(--teal); color: white; }
+.onboarding-steps { display: grid; gap: 16px; padding: 0; margin: 8px 0 0; list-style: none; }
+.onboarding-steps li { display: flex; gap: 14px; align-items: flex-start; }
+.onboarding-steps li > span {
+  width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--ink); color: white; font-family: "IBM Plex Mono", monospace; font-weight: 800;
+}
+html[data-theme="dark"] .onboarding-steps li > span { background: var(--teal); }
+.onboarding-steps p { margin: 4px 0 0; color: var(--muted); line-height: 1.75; }
+.welcome-actions { display: grid; gap: 12px; margin-top: 8px; }
+.welcome-actions .primary-button { min-height: 54px; font-size: 1.03rem; }
+.welcome-actions .secondary-button { margin-top: 0; }
+.welcome-actions .text-button { color: var(--teal); }
+html[data-theme="dark"] .welcome-actions .text-button { color: var(--teal-dark); }
+@media (max-width: 980px) {
+  .entry-layout, .welcome-layout { grid-template-columns: 1fr; }
+  .auth-card { align-self: stretch; }
+}
+@media (max-width: 680px) {
+  .entry-shell main { padding-top: 20px; }
+  .entry-layout, .welcome-layout { gap: 20px; }
+  .entry-intro, .welcome-hero { padding: 26px 22px; border-radius: 26px; }
+  .entry-intro h1, .welcome-hero h1 { font-size: 2.15rem; }
+  .auth-card, .onboarding-panel { padding: 24px 20px; }
+  .pair-chip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .welcome-stats { grid-template-columns: 1fr; }
+  .user-chip strong { display: none; }
+  .user-chip { padding: 4px; }
+}
+@media (max-width: 380px) {
+  .pair-chip-grid { grid-template-columns: 1fr; }
+  .auth-tabs button { padding-inline: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-spinner { animation: none; border-top-color: var(--border); }
+}
+
+/* تركيز العناوين برمجي للتنقل فقط، وليس عنصرا تفاعليا يحتاج إطارا بصريا. */
+h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
+@media (max-width: 980px) {
+  .auth-card { order: -1; }
+}
+@media (max-width: 680px) {
+  .welcome-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .welcome-stats div { padding: 12px; }
+  .welcome-stats strong { font-size: .82rem; white-space: nowrap; }
+}
+
+/* منع قفز الصفحة عند تبديل شاشات الدخول والترحيب والتطبيق. */
+html, body { overflow-anchor: none; }
