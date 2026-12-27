@@ -5,6 +5,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // مخرجات standalone تجعل صورة Docker صغيرة ومكتفية ذاتيا بخادم server.js.
+  output: "standalone",
   // mysql2 مكتبة خادم أصلية الاتجاه؛ إبقاؤها خارج حزمة المتصفح يحسن البناء والتشغيل.
   serverExternalPackages: ["mysql2"],
   async headers() {

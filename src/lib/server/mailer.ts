@@ -16,7 +16,12 @@ export function appBaseUrl(request: Request): string {
   const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
   if (configured) {
     const url = new URL(configured);
-    if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
+    // استثناء صريح وضيق للتشغيل المحلي عبر Docker: HTTP مسموح فقط على localhost
+    // وعند تفعيل OSCOVIA_ALLOW_HTTP_APP_URL؛ أي نطاق عام ما زال يتطلب HTTPS.
+    const localHttpAllowed = process.env.OSCOVIA_ALLOW_HTTP_APP_URL === "true"
+      && url.protocol === "http:"
+      && ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+    if (process.env.NODE_ENV === "production" && url.protocol !== "https:" && !localHttpAllowed) {
       throw new Error("NEXT_PUBLIC_APP_URL must use HTTPS in production");
     }
     return url.origin;

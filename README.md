@@ -18,14 +18,54 @@ Oscovia is a daily probabilistic Forex forecasting PWA in Arabic, English, and F
 - Signed-in watchlists, preferences, and alerts sync through the server. Guests keep local watchlists and alerts.
 - A protected daily cron endpoint evaluates alerts once per rate date and sends Web Push when VAPID keys are configured.
 
-## Run locally
+## التشغيل السريع عبر Docker | Docker quick start
+
+### العربية
+
+المتطلب الوحيد هو Docker مع Docker Compose. بعد نسخ المستودع:
+
+```bash
+git clone https://github.com/areejoukal/Oscovia.git
+cd Oscovia
+docker compose up --build
+```
+
+ثم افتح http://localhost:3000 . يبنى التطبيق، وتنشأ قاعدة MySQL 8 وجداولها تلقائيا، وينتظر التطبيق حتى تصبح القاعدة جاهزة. فحص الصحة على http://localhost:3000/api/health .
+
+دون إعداد بريد، تحفظ روابط تأكيد الحساب محليا للتجربة؛ لعرض آخر رابط:
+
+```bash
+docker compose exec app cat /app/data/email-outbox.jsonl
+```
+
+للإيقاف مع بقاء البيانات: `docker compose down`. لحذف كل البيانات والبدء من الصفر: `docker compose down -v` — تحذير: هذا يحذف حسابات MySQL وبياناتها نهائيا.
+
+لتغيير المنافذ أو كلمات المرور انسخ `.env.example` إلى `.env` وعدّل `APP_PORT` و`MYSQL_PORT` وكلمات المرور، ثم أعد البناء. القيم الافتراضية وكلمات المرور المحلية للتجربة فقط ولا تصلح للنشر العام؛ الإنتاج يحتاج HTTPS ونطاقا حقيقيا وأسرارا قوية ومزود بريد ونسخا احتياطية.
+
+### English
+
+The only requirement is Docker with Docker Compose. After cloning:
+
+```bash
+git clone https://github.com/areejoukal/Oscovia.git
+cd Oscovia
+docker compose up --build
+```
+
+Then open http://localhost:3000 . The app builds, MySQL 8 and its tables are created automatically, and the app waits until the database is healthy. Health check: http://localhost:3000/api/health .
+
+Without an email provider, account verification links are saved locally for testing; view them with `docker compose exec app cat /app/data/email-outbox.jsonl`.
+
+Stop while keeping data with `docker compose down`. Reset everything with `docker compose down -v` — warning: this permanently deletes all MySQL accounts and data.
+
+To change ports or passwords, copy `.env.example` to `.env`, edit `APP_PORT`, `MYSQL_PORT`, and the passwords, then rebuild. Default values and local passwords are for testing only and must never be used for a public deployment; production requires HTTPS, a real domain, strong secrets, an email provider, and backups.
+
+## Run locally without Docker
 
 ```bash
 npm install
 docker compose up -d mysql
-MYSQL_PASSWORD=oscovia-local-password npm run db:migrate
-MYSQL_PASSWORD=oscovia-local-password npm run db:check
-MYSQL_PASSWORD=oscovia-local-password npm run dev
+MYSQL_HOST=127.0.0.1 MYSQL_USER=oscovia MYSQL_PASSWORD=oscovia-local-password MYSQL_DATABASE=oscovia npm run dev
 ```
 
 ## Verify

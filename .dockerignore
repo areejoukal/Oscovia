@@ -1,0 +1,25 @@
+# استبعاد ما لا يجب أن يدخل صورة Docker: أسرار، تبعيات محلية، مخرجات بناء، بيانات ولقطات.
+.git
+.github
+node_modules
+.next
+out
+coverage
+.env
+.env.*
+!.env.example
+data
+backups
+*.db
+*.db-shm
+*.db-wal
+*.sql.gz
+*.log
+/*.png
+tsconfig.tsbuildinfo
+next-env.d.ts
+README.md
+AGENTS.md
+Dockerfile
+docker-compose.yml
+.dockerignore

@@ -1,6 +1,73 @@
-# MySQL 8 محلي لتطوير Oscovia واختبار الحمل الأساسي.
-# القيم هنا للتطوير المحلي فقط؛ في الإنتاج تستخدم أسرار بيئة الاستضافة.
+# تشغيل Oscovia كاملا بأمر واحد: docker compose up --build
+# تحذير: كلمات المرور والقيم الافتراضية هنا للتشغيل المحلي والتجربة فقط.
+# قبل أي نشر عام غيّر كل كلمات المرور والأسرار في ملف .env، واستخدم HTTPS ونطاقا حقيقيا.
+
 services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # متغيرات NEXT_PUBLIC_* تدمج وقت البناء؛ تغييرها يتطلب إعادة بناء الصورة.
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:${APP_PORT:-3000}}
+        NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
+        NEXT_PUBLIC_LEGAL_OPERATOR: ${NEXT_PUBLIC_LEGAL_OPERATOR:-}
+        NEXT_PUBLIC_LEGAL_CONTACT_EMAIL: ${NEXT_PUBLIC_LEGAL_CONTACT_EMAIL:-}
+        NEXT_PUBLIC_LEGAL_EFFECTIVE_DATE: ${NEXT_PUBLIC_LEGAL_EFFECTIVE_DATE:-}
+    image: oscovia:latest
+    container_name: oscovia-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      # اتصال MySQL داخل شبكة Compose؛ اسم الخدمة mysql هو اسم المضيف.
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_USER: ${MYSQL_USER:-oscovia}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-oscovia-local-password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-oscovia}
+      MYSQL_AUTO_MIGRATE: ${MYSQL_AUTO_MIGRATE:-true}
+      MYSQL_CONNECTION_LIMIT: ${MYSQL_CONNECTION_LIMIT:-30}
+      MYSQL_QUEUE_LIMIT: ${MYSQL_QUEUE_LIMIT:-1000}
+      # رابط محلي HTTP مسموح صراحة للتجربة على localhost فقط؛ النشر العام يتطلب HTTPS.
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:${APP_PORT:-3000}}
+      OSCOVIA_ALLOW_HTTP_APP_URL: ${OSCOVIA_ALLOW_HTTP_APP_URL:-true}
+      # دون مزود بريد تحفظ روابط التأكيد محليا في /app/data/email-outbox.jsonl للتجربة فقط.
+      EMAIL_ALLOW_FILE_OUTBOX: ${EMAIL_ALLOW_FILE_OUTBOX:-true}
+      EMAIL_OUTBOX_PATH: /app/data/email-outbox.jsonl
+      # إعدادات اختيارية: اتركها فارغة للتشغيل المحلي، واملأها في .env عند الحاجة.
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      CRON_SECRET: ${CRON_SECRET:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      NEXT_PUBLIC_LEGAL_OPERATOR: ${NEXT_PUBLIC_LEGAL_OPERATOR:-}
+      NEXT_PUBLIC_LEGAL_CONTACT_EMAIL: ${NEXT_PUBLIC_LEGAL_CONTACT_EMAIL:-}
+      NEXT_PUBLIC_LEGAL_EFFECTIVE_DATE: ${NEXT_PUBLIC_LEGAL_EFFECTIVE_DATE:-}
+    ports:
+      # الربط الافتراضي على localhost فقط؛ غيّر APP_BIND إلى 0.0.0.0 للمشاركة على الشبكة المحلية.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    volumes:
+      # صندوق البريد المحلي للتجربة؛ يحتوي روابط تأكيد، فلا تشاركه ولا تستخدمه في الإنتاج.
+      - oscovia-app-data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
   mysql:
     image: mysql:8.4
     container_name: oscovia-mysql
@@ -8,6 +75,7 @@ services:
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-oscovia}
       MYSQL_USER: ${MYSQL_USER:-oscovia}
+      # كلمات مرور محلية افتراضية للتجربة فقط؛ غيّرها في .env قبل أي نشر.
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-oscovia-local-password}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-oscovia-root-local-password}
     command:
@@ -17,8 +85,10 @@ services:
       - --innodb-buffer-pool-size=512M
       - --max-connections=300
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      # منفذ MySQL مربوط على localhost فقط افتراضيا حتى لا ينكشف للشبكة.
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
+      # بيانات MySQL تبقى بعد إيقاف الحاويات؛ حذف هذا الحجم يحذف كل الحسابات والبيانات.
       - oscovia-mysql-data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$MYSQL_ROOT_PASSWORD\""]
@@ -29,3 +99,4 @@ services:
 
 volumes:
   oscovia-mysql-data:
+  oscovia-app-data:
