@@ -199,9 +199,25 @@ export async function updateUserPreferences(
   ]);
 }
 
-/** حذف الحساب وكل بياناته المرتبطة عبر قيود الحذف المتسلسل. */
+/**
+ * حذف الحساب وكل بياناته المرتبطة صراحة داخل معاملة واحدة.
+ * لا نعتمد على ON DELETE CASCADE وحده لأن المفاتيح الخارجية تجريبية في TiDB،
+ * والحذف الصريح يعمل بالطريقة نفسها على MySQL 8 الحقيقي.
+ */
 export async function deleteUser(userId: string): Promise<void> {
-  await executeWrite("DELETE FROM users WHERE id = ?", [userId]);
+  await withTransaction(async (connection) => {
+    for (const table of [
+      "alert_events",
+      "alerts",
+      "push_subscriptions",
+      "watchlist_items",
+      "sessions",
+      "email_tokens",
+    ]) {
+      await executeWrite(`DELETE FROM ${table} WHERE user_id = ?`, [userId], connection);
+    }
+    await executeWrite("DELETE FROM users WHERE id = ?", [userId], connection);
+  });
 }
 
 

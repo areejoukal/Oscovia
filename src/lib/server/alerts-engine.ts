@@ -231,12 +231,21 @@ export async function evaluateAlerts() {
   const lockConnection = await pool.getConnection();
   const runId = randomUUID();
   let runStarted = false;
+  let lockAcquired = false;
   try {
     // قفل MySQL الاستشاري يمنع تشغيلين متزامنين حتى مع أكثر من نسخة خادم.
-    const [lockRows] = await lockConnection.execute<RowDataPacket[]>(
-      "SELECT GET_LOCK('oscovia-daily-pipeline', 0) AS acquired",
-    );
-    if (Number(lockRows[0]?.acquired ?? 0) !== 1) throw new Error("pipeline-already-running");
+    // TiDB (المتوافق مع MySQL وليس MySQL نفسه) لا يدعم GET_LOCK؛ عندها نتابع
+    // دون قفل لأن القيود الفريدة على الأحداث والتوقعات تجعل إعادة التشغيل آمنة.
+    try {
+      const [lockRows] = await lockConnection.execute<RowDataPacket[]>(
+        "SELECT GET_LOCK('oscovia-daily-pipeline', 0) AS acquired",
+      );
+      if (Number(lockRows[0]?.acquired ?? 0) !== 1) throw new Error("pipeline-already-running");
+      lockAcquired = true;
+    } catch (lockError) {
+      if (lockError instanceof Error && lockError.message === "pipeline-already-running") throw lockError;
+      console.warn("Oscovia pipeline: GET_LOCK unavailable (TiDB?), continuing without advisory lock", lockError);
+    }
 
     await executeWrite(
       "INSERT INTO pipeline_runs (id, status, started_at) VALUES (?, 'running', ?)",
@@ -293,7 +302,10 @@ export async function evaluateAlerts() {
     }
     throw error;
   } finally {
-    await lockConnection.execute("SELECT RELEASE_LOCK('oscovia-daily-pipeline')").catch(() => undefined);
+    // تحرير القفل فقط إذا حصلنا عليه فعلا؛ على TiDB لم يؤخذ قفل أصلا.
+    if (lockAcquired) {
+      await lockConnection.execute("SELECT RELEASE_LOCK('oscovia-daily-pipeline')").catch(() => undefined);
+    }
     lockConnection.release();
     pipelineRunning = false;
   }

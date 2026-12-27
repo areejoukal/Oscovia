@@ -75,8 +75,10 @@ export function mysqlConfigFromEnv(env: Environment = process.env): PoolOptions 
     if (url.protocol !== "mysql:") throw new Error("DATABASE_URL must use the mysql:// protocol");
     const database = decodeURIComponent(url.pathname.replace(/^\//, ""));
     if (!database) throw new Error("DATABASE_URL must include a database name");
+    // TiDB Cloud يطلب TLS ويكتب ssl-mode=VERIFY_IDENTITY بأحرف كبيرة في الرابط.
     const urlSsl = booleanFromEnv(url.searchParams.get("ssl") ?? undefined)
-      || ["required", "verify-ca", "verify-identity"].includes(url.searchParams.get("ssl-mode") ?? "");
+      || ["required", "verify-ca", "verify-identity", "verify_identity"].includes((url.searchParams.get("ssl-mode") ?? "").toLowerCase())
+      || (url.searchParams.get("sslaccept") ?? "").toLowerCase() === "strict";
     return {
       ...shared,
       host: url.hostname,
