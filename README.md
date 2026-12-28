@@ -2,6 +2,34 @@
 
 Oscovia is a daily probabilistic Forex forecasting PWA in Arabic, English, and French.
 
+أوسكوفيا تطبيق ويب لتوقعات الفوركس اليومية بالعربية والإنجليزية والفرنسية، يعرض التوقع كاحتمالات ومدى سعري مع أسبابه ومخاطره، بدون وعود ربح وبدون أسعار وهمية.
+
+## Case Study
+
+### The problem
+
+Most forecasting tools aimed at Arabic-speaking users present a single number with false certainty, hide how the forecast was made, and rarely show whether past forecasts were right. Real-time market data also sits behind expensive licenses, which pushes small products toward fake prices or unlawful data. Oscovia had to be useful and honest inside those limits: free in version one, daily instead of real-time, and clear about uncertainty instead of pretending to remove it.
+
+### The method
+
+Identity and interface came before code: a name, a two-color identity, two fonts, and screens designed for phone and desktop as an installable PWA. Then a data feasibility gate decided what version one could lawfully show. Daily ECB reference rates through Frankfurter passed that gate for Forex. No lawful free source passed it for stocks, so the stock module stays inactive rather than displaying invented prices. Forecasts are probabilistic by design: a range with P10, P50, and P90, probability of direction, confidence, risk, and the reasons behind each forecast.
+
+### Technical decisions
+
+- **Next.js and TypeScript** for one codebase covering interface, server routes, and the forecast pipeline, with types guarding the data contracts between them.
+- **MySQL 8** for accounts, sessions, watchlists, alerts, and immutable forecast publications, so a published forecast can later be evaluated against the actual outcome exactly as users saw it.
+- **Daily data, honestly labeled.** Version one makes no real-time or instant-alert claims. The architecture is ready for licensed real-time data and notifications as a later paid upgrade.
+- **Accounts with verified email** before server sync, alerts, and push, with scrypt password hashing and hashed server sessions in HttpOnly cookies. Until verification, personal choices stay on the user's own device.
+- **Three languages from the start**, Arabic RTL included, with legal pages and a financial disclaimer in Arabic, English, and French.
+
+### The solution
+
+A free daily forecasting app with twelve currency pairs forecast for 1, 5, and 21 trading days, personalized watchlists, daily alerts by email and Web Push, a filterable history of published forecasts evaluated against real outcomes, PWA install and update prompts, and full account controls including data export and deletion.
+
+### The result
+
+Oscovia is built and in pre-launch testing, verified locally against real MySQL 8 including a seeded load test, with automated tests, type checking, Docker support, and CI. It is not publicly launched yet: production hosting, a real email provider, legal review, and domain and trademark verification remain open, and stock forecasting waits for licensed data. The honest limit is part of the product: no forecast here is a promise of profit.
+
 ## Current phase
 
 - Forex is active with daily ECB reference rates through Frankfurter.
